@@ -3,7 +3,7 @@
 <cffunction output="false" name="SELaudroletypes" access="public" returntype="query">
     <cfargument name="audcatid" type="numeric" required="true">
 
-<cfquery name="result">
+<cfquery name="result" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
         SELECT audroletypeid AS id, audroletype AS name
         FROM audroletypes
         WHERE audcatid = <cfqueryparam value="#arguments.audcatid#" cfsqltype="CF_SQL_INTEGER">

@@ -1729,7 +1729,7 @@ ORDER BY contactfullname
     <cfargument name="userid" type="numeric" required="true">
     <cfargument name="audprojectid" type="numeric" required="true">
 
-<cfquery name="result" >
+<cfquery name="result" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
             SELECT DISTINCT 
                 d.contactid, 
                 d.recordname AS contactname, 

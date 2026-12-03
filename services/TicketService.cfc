@@ -647,7 +647,7 @@
 
 <cfset var resultQuery = "">
 
-<cfquery result="result" name="resultQuery" >
+<cfquery result="result" name="resultQuery" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
             SELECT 
                 v.major, 
                 v.minor, 
