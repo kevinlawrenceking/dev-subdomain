@@ -110,6 +110,7 @@
     <cfscript>
       var emptyRoot = { type = "", message = "", detail = "", file = "", line = 0 };
       var result = { root = emptyRoot, chain = [], chainCount = 0, truncated = false };
+      var deepest = emptyRoot;
 
       try {
         // Seed: pick first real cause off the outer exception.
@@ -123,7 +124,12 @@
           }
         } catch (any eSeed) {
           // Outer exception may not support structKeyExists — try direct Throwable getCause().
-          try { current = arguments.exception.getCause(); } catch (any eGet) {}
+          // getCause() returns Java null at the end of a chain. Assigning null straight to a
+          // variable undefines it (enableNullSupport=false), so go through local + isNull.
+          try {
+            local.seedCause = arguments.exception.getCause();
+            if (NOT isNull(local.seedCause)) { current = local.seedCause; }
+          } catch (any eGet) {}
         }
 
         if (isSimpleValue(current)) {
@@ -134,7 +140,6 @@
         var sys = createObject("java", "java.lang.System");
         var visited = [];
         var depth = 0;
-        var deepest = emptyRoot;
 
         while (NOT isSimpleValue(current) AND depth LT arguments.depthCap) {
           try {
@@ -159,20 +164,20 @@
           // Message: try struct access first, then getMessage().
           try {
             if (structKeyExists(current, "message")) {
-              frame.message = Left(toString(current.message), 2000);
+              frame.message = Left(scrubSecrets(toString(current.message)), 2000);
             }
           } catch (any eMsg) {}
           if (NOT len(frame.message)) {
             try {
               var m = current.getMessage();
-              if (NOT isNull(m)) { frame.message = Left(toString(m), 2000); }
+              if (NOT isNull(m)) { frame.message = Left(scrubSecrets(toString(m)), 2000); }
             } catch (any eGetMsg) {}
           }
 
           // Detail: CF-specific; plain Throwables don't have it.
           try {
             if (structKeyExists(current, "detail")) {
-              frame.detail = Left(toString(current.detail), 2000);
+              frame.detail = Left(scrubSecrets(toString(current.detail)), 2000);
             }
           } catch (any eDet) {}
 
@@ -215,7 +220,14 @@
             }
           } catch (any eDesc) {}
           if (isSimpleValue(nextCause)) {
-            try { nextCause = current.getCause(); } catch (any eGetCause) {}
+            // Root-cause capture bug (found 2026-12-03): every chain ends with getCause() == null.
+            // "nextCause = current.getCause()" then UNDEFINED nextCause, the isSimpleValue() below
+            // threw, and the outer catch discarded the whole chain - so cause_chain and the real
+            // root_cause_* were never stored for any ticket. Read through local + isNull instead.
+            try {
+              local.javaCause = current.getCause();
+              if (NOT isNull(local.javaCause)) { nextCause = local.javaCause; }
+            } catch (any eGetCause) {}
           }
           if (isSimpleValue(nextCause)) { break; }
           current = nextCause;
@@ -227,8 +239,16 @@
         return result;
 
       } catch (any e) {
-        cflog(file = "TAO_error_fallback", type = "warning",
-              text = "unwrapCauseChain failed: " & e.message);
+        try {
+          cflog(file = "TAO_error_fallback", type = "warning",
+                text = "unwrapCauseChain failed: " & e.message);
+        } catch (any eLog) {}
+        // Keep whatever frames were collected before the failure instead of discarding them.
+        try {
+          result.chainCount = arrayLen(result.chain);
+          result.root       = deepest;
+          return result;
+        } catch (any eKeep) {}
         return { root = { type = "", message = "", detail = "", file = "", line = 0 },
                  chain = [], chainCount = 0, truncated = false };
       }
@@ -287,13 +307,28 @@
       diag.causeChainCount  = causeData.chainCount;
       diag.causeTruncated   = causeData.truncated;
 
+      // A nested Java cause (e.g. java.sql.SQLException) carries no CF tag context. Fall back to
+      // the outer exception's first frame so the ticket still names the first relevant file:line.
+      if (causeData.chainCount GT 0 AND (NOT len(diag.rootCauseFile) OR val(diag.rootCauseLine) EQ 0)) {
+        try {
+          if (structKeyExists(arguments.exception, "tagContext")
+              AND isArray(arguments.exception.tagContext)
+              AND arrayLen(arguments.exception.tagContext) GTE 1
+              AND isStruct(arguments.exception.tagContext[1])) {
+            var outerFrame = arguments.exception.tagContext[1];
+            if (structKeyExists(outerFrame, "template")) diag.rootCauseFile = Left(toString(outerFrame.template), 500);
+            if (structKeyExists(outerFrame, "line") AND isNumeric(outerFrame.line)) diag.rootCauseLine = val(outerFrame.line);
+          }
+        } catch (any eOf) {}
+      }
+
       // No cause chain (an unwrapped exception, e.g. a cfcatch passed straight in): the outer
       // exception IS the root cause. Without this every root_cause_* column persisted NULL and
       // the stored ticket lost the detail line that names e.g. the failing cfquery attribute.
       if (causeData.chainCount EQ 0) {
         diag.rootCauseType    = diag.errorType;
-        diag.rootCauseMessage = diag.errorMessage;
-        diag.rootCauseDetail  = diag.errorDetail;
+        diag.rootCauseMessage = scrubSecrets(diag.errorMessage);
+        diag.rootCauseDetail  = scrubSecrets(diag.errorDetail);
         try {
           if (structKeyExists(arguments.exception, "tagContext")
               AND isArray(arguments.exception.tagContext)
@@ -314,7 +349,7 @@
             var cb = trim(mid(cbLines[arrayLen(cbLines)], 12, 4000));
             var cbSep = find(": ", cb);
             diag.rootCauseType    = Left(cbSep ? left(cb, cbSep - 1) : cb, 255);
-            diag.rootCauseMessage = cbSep ? mid(cb, cbSep + 2, len(cb)) : "";
+            diag.rootCauseMessage = cbSep ? scrubSecrets(mid(cb, cbSep + 2, len(cb))) : "";
           }
         } catch (any eCb) {}
       }
@@ -388,6 +423,40 @@
       diag.exception = arguments.exception;
 
       return diag;
+    </cfscript>
+  </cffunction>
+
+  <cffunction name="scrubSecrets" access="private" returntype="string" output="false"
+              hint="Redacts credentials, CSRF/session tokens and sensitive FORM values from exception text before it is stored in root_cause_* / cause_chain. Never throws.">
+    <cfargument name="text" type="string" required="true" />
+    <cfscript>
+      var out = arguments.text;
+      var sensitivePattern = "(password|passwd|pwd|token|csrf|secret|creditcard|cc_|ssn|apikey)";
+      try {
+        if (NOT len(out)) { return out; }
+        // key=value, key: value and "key":"value" pairs whose key looks sensitive
+        out = reReplaceNoCase(out,
+          "(\w*(password|passwd|pwd|token|csrf|secret|creditcard|ssn|api[_-]?key)\w*[""']?[ \t]*[=:][ \t]*[""']?)[^ \t\r\n""',;&)}\]]+",
+          "\1[REDACTED]", "ALL");
+        // Authorization headers: redact scheme and credential to end of line
+        out = reReplaceNoCase(out, "(authorization[""']?[ \t]*[=:][ \t]*[""']?)[^\r\n""']+", "\1[REDACTED]", "ALL");
+        // literal values of sensitive FORM fields submitted with this request
+        try {
+          for (var key in form) {
+            if (reFindNoCase(sensitivePattern, key) AND isSimpleValue(form[key]) AND len(form[key]) GTE 6) {
+              out = replaceNoCase(out, form[key], "[REDACTED]", "ALL");
+            }
+          }
+        } catch (any eForm) {}
+        // the session CSRF token, wherever it appears
+        try {
+          var tok = safeSessionRead("csrfToken");
+          if (len(tok) GTE 6) { out = replaceNoCase(out, tok, "[REDACTED]", "ALL"); }
+        } catch (any eTok) {}
+        return out;
+      } catch (any e) {
+        return "[unavailable - redaction failed]";
+      }
     </cfscript>
   </cffunction>
 
