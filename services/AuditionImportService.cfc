@@ -1297,15 +1297,27 @@ component displayname="AuditionImportService" accessors="true" output="false" {
 
             // If category is missing, ensure an invalid fact exists so the error is visible in the UI
             if (missingCategory) {
+                // Ticket 2822: say so when the row HAS category text that was not recognised.
+                var qTypedCat = queryExecute(
+                    "SELECT normalized_value FROM import_auditions_facts
+                     WHERE row_id = :row_id AND field_name = 'category'",
+                    { row_id: { value: arguments.row_id, cfsqltype: "cf_sql_integer" } },
+                    { datasource: application.datasource }
+                );
+                if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
+                var missingCatMsg = missingCategoryMessage(qTypedCat.recordCount ? qTypedCat.normalized_value : "");
                 queryExecute(
                     "INSERT INTO import_auditions_facts (row_id, column_id, field_name, raw_value, normalized_value, is_valid, validation_code, validation_message, updated_at)
-                     VALUES (:row_id, 0, 'audsubcatid', '', '', 0, 'REQUIRED', 'Audition category is required', NOW())
+                     VALUES (:row_id, 0, 'audsubcatid', '', '', 0, 'REQUIRED', :msg, NOW())
                      ON DUPLICATE KEY UPDATE
                          is_valid = IF(normalized_value IS NULL OR normalized_value = '' OR normalized_value = '0', 0, is_valid),
                          validation_code = IF(normalized_value IS NULL OR normalized_value = '' OR normalized_value = '0', 'REQUIRED', validation_code),
-                         validation_message = IF(normalized_value IS NULL OR normalized_value = '' OR normalized_value = '0', 'Audition category is required', validation_message),
+                         validation_message = IF(normalized_value IS NULL OR normalized_value = '' OR normalized_value = '0', :msg, validation_message),
                          updated_at = NOW()",
-                    { row_id: { value: arguments.row_id, cfsqltype: "cf_sql_integer" } },
+                    {
+                        row_id: { value: arguments.row_id, cfsqltype: "cf_sql_integer" },
+                        msg: { value: missingCatMsg, cfsqltype: "cf_sql_varchar" }
+                    },
                     { datasource: application.datasource }
                 );
                 if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
@@ -1972,90 +1984,90 @@ component displayname="AuditionImportService" accessors="true" output="false" {
     // =============================================================
     // RESOLVE CATEGORY STRING TO audsubcatid
     // =============================================================
-    // Accepts formats: "Film - Feature", "Film-Feature", "Film",
-    // "Television", "TV", "Commercial", etc.
-    // Returns 0 if no match (category is optional).
+    // Accepts "TV - One Hour", "TV-One Hour", "TV", "Television", "Pilot", etc.
+    // Returns 0 if no match; the caller then flags the row (category is required).
 
     public numeric function resolveCategoryToSubCatId(required string categoryText) {
-        var raw = trim(arguments.categoryText);
-        if (!len(raw)) return 0;
+        // Ticket 2822. Matching ignores case, spacing and punctuation, so "TV - One Hour",
+        // "tv-one hour", "TV / One Hour" and a dash that Excel turned into an en dash (or that
+        // arrived as an undecodable character) all resolve to the same subcategory.
+        //   1. "<category><subcategory>"            -> that subcategory
+        //   2. category alone                       -> that category's "Other" subcategory
+        //                                              (was: the first subcategory in the list)
+        //   3. subcategory alone, if it is unique   -> that subcategory
+        // Anything else returns 0 and the row is flagged for the user to choose a category.
+        var rawKey = categoryMatchKey(arguments.categoryText);
+        if (!len(rawKey)) return 0;
 
-        // Try exact "Category - SubCategory" match first
-        // Normalize separators: " - ", "-", "/"
-        var qExact = queryExecute(
-            "SELECT s.audsubcatid
+        var qPairs = queryExecute(
+            "SELECT c.audcatname, s.audsubcatname, s.audsubcatid
              FROM audcategories c
              INNER JOIN audsubcategories s ON s.audcatid = c.audcatid
              WHERE c.isdeleted = 0 AND s.isdeleted = 0
-               AND CONCAT(c.audcatname, ' - ', s.audsubcatname) = :raw
-             LIMIT 1",
-            { raw: { value: raw, cfsqltype: "cf_sql_varchar" } },
+             ORDER BY s.audsubcatid",
+            {},
             { datasource: application.datasource }
         );
         if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
-        if (qExact.recordCount) return qExact.audsubcatid;
 
-        // Try with dash separator (no spaces): "Film-Feature"
-        var qDash = queryExecute(
-            "SELECT s.audsubcatid
-             FROM audcategories c
-             INNER JOIN audsubcategories s ON s.audcatid = c.audcatid
-             WHERE c.isdeleted = 0 AND s.isdeleted = 0
-               AND CONCAT(c.audcatname, '-', s.audsubcatname) = :raw
-             LIMIT 1",
-            { raw: { value: raw, cfsqltype: "cf_sql_varchar" } },
-            { datasource: application.datasource }
-        );
-        if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
-        if (qDash.recordCount) return qDash.audsubcatid;
+        // Other spellings users type for a category name (match keys, see categoryMatchKey).
+        var aliases = {
+            "tv": "television,tele",
+            "theater": "theatre",
+            "musicaltheater": "musicaltheatre,musical",
+            "vo": "voiceover,voice",
+            "film": "movie,films",
+            "commercial": "commercials"
+        };
 
-        // Try category name only - pick the first subcategory
-        var qCatOnly = queryExecute(
-            "SELECT s.audsubcatid
-             FROM audcategories c
-             INNER JOIN audsubcategories s ON s.audcatid = c.audcatid
-             WHERE c.isdeleted = 0 AND s.isdeleted = 0
-               AND LOWER(c.audcatname) = LOWER(:raw)
-             ORDER BY s.audsubcatid
-             LIMIT 1",
-            { raw: { value: raw, cfsqltype: "cf_sql_varchar" } },
-            { datasource: application.datasource }
-        );
-        if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
-        if (qCatOnly.recordCount) return qCatOnly.audsubcatid;
+        var otherIdForCategory = 0;
+        var subOnlyId = 0;
+        var subOnlyHits = 0;
 
-        // Try subcategory name only (e.g. "Feature", "Episodic")
-        var qSubOnly = queryExecute(
-            "SELECT s.audsubcatid
-             FROM audcategories c
-             INNER JOIN audsubcategories s ON s.audcatid = c.audcatid
-             WHERE c.isdeleted = 0 AND s.isdeleted = 0
-               AND LOWER(s.audsubcatname) = LOWER(:raw)
-             LIMIT 1",
-            { raw: { value: raw, cfsqltype: "cf_sql_varchar" } },
-            { datasource: application.datasource }
-        );
-        if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
-        if (qSubOnly.recordCount) return qSubOnly.audsubcatid;
+        for (var row in qPairs) {
+            var catKey = categoryMatchKey(row.audcatname);
+            var subKey = categoryMatchKey(row.audsubcatname);
+            var catKeys = catKey;
+            if (structKeyExists(aliases, catKey)) catKeys = listAppend(catKeys, aliases[catKey]);
 
-        // Try LIKE match on category or subcategory
-        var qFuzzy = queryExecute(
-            "SELECT s.audsubcatid
-             FROM audcategories c
-             INNER JOIN audsubcategories s ON s.audcatid = c.audcatid
-             WHERE c.isdeleted = 0 AND s.isdeleted = 0
-               AND (LOWER(c.audcatname) LIKE :pattern
-                    OR LOWER(s.audsubcatname) LIKE :pattern)
-             ORDER BY s.audsubcatid
-             LIMIT 1",
-            { pattern: { value: "%" & lcase(raw) & "%", cfsqltype: "cf_sql_varchar" } },
-            { datasource: application.datasource }
-        );
-        if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
-        if (qFuzzy.recordCount) return qFuzzy.audsubcatid;
+            for (var ck in listToArray(catKeys)) {
+                // 1. category + subcategory
+                if (rawKey eq (ck & subKey)) return row.audsubcatid;
+                // 2. category alone -> remember its "Other" subcategory
+                if (rawKey eq ck and subKey eq "other") otherIdForCategory = row.audsubcatid;
+            }
+            // 3. subcategory alone ("Other" on its own says nothing about the category)
+            if (rawKey eq subKey and subKey neq "other") {
+                subOnlyHits++;
+                subOnlyId = row.audsubcatid;
+            }
+        }
 
-        // No match - return 0 (category will be NULL, audition still imports)
+        if (otherIdForCategory gt 0) return otherIdForCategory;
+        if (subOnlyHits eq 1) return subOnlyId;
+
+        // No match, or a subcategory name shared by several categories (e.g. "Regional").
         return 0;
+    }
+
+    /**
+     * Review message for a row with no usable category: distinguishes "left blank" from
+     * "typed something that is not a known category".
+     */
+    public string function missingCategoryMessage(string typedCategory = "") {
+        var typed = trim(arguments.typedCategory);
+        if (!len(typed)) return "Audition category is required";
+        // Keep only printable ASCII so an undecodable character cannot break the message.
+        typed = left(reReplace(typed, "[^ -~]", "?", "all"), 60);
+        return "Category '" & typed & "' was not recognised. Choose a category.";
+    }
+
+    /**
+     * Lower-case letters and digits only. Used to compare category text without regard to
+     * case, spacing or punctuation.
+     */
+    private string function categoryMatchKey(required string text) {
+        return reReplace(lcase(trim(arguments.text)), "[^a-z0-9]", "", "all");
     }
 
     // =============================================================
