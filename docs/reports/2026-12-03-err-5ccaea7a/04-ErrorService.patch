@@ -1,0 +1,241 @@
+--- prod-assumed/services/ErrorService.cfc (a99cd5cd)
++++ patched/services/ErrorService.cfc
+@@ -73,6 +73,29 @@
+     </cfscript>
+   </cffunction>
+ 
++  <cffunction name="captureHandled" access="public" returntype="string" output="false"
++              hint="Persist an exception that a handler caught and answered itself (no onError, so it previously left only a cflog line). Writes error_tickets with cf_context='handled'. No support ticket, no user email, no admin email. Returns the ticket id, or '' on failure. Never throws.">
++    <cfargument name="exception" required="true" />
++    <cfargument name="context" type="string" required="false" default="" hint="Short handler label, e.g. updateprimary" />
++
++    <cfscript>
++      try {
++        var diagnostics = buildDiagnostics(arguments.exception, arguments.context, "handled");
++        diagnostics.ticketId = generateTicketId();
++        // Nobody is emailed about a handled ticket, so keep only the userid for triage.
++        diagnostics.userName  = "";
++        diagnostics.userEmail = "";
++        return (persistTicket(diagnostics) GT 0) ? diagnostics.ticketId : "";
++      } catch (any e) {
++        try {
++          cflog(file = "TAO_error_fallback", type = "warning",
++                text = "captureHandled failed (" & arguments.context & "): " & e.message);
++        } catch (any e2) {}
++        return "";
++      }
++    </cfscript>
++  </cffunction>
++
+   <!--- ==================== PRIVATE METHODS ==================== --->
+ 
+   <cffunction name="generateTicketId" access="private" returntype="string" output="false">
+@@ -87,6 +110,7 @@
+     <cfscript>
+       var emptyRoot = { type = "", message = "", detail = "", file = "", line = 0 };
+       var result = { root = emptyRoot, chain = [], chainCount = 0, truncated = false };
++      var deepest = emptyRoot;
+ 
+       try {
+         // Seed: pick first real cause off the outer exception.
+@@ -100,7 +124,12 @@
+           }
+         } catch (any eSeed) {
+           // Outer exception may not support structKeyExists — try direct Throwable getCause().
+-          try { current = arguments.exception.getCause(); } catch (any eGet) {}
++          // getCause() returns Java null at the end of a chain. Assigning null straight to a
++          // variable undefines it (enableNullSupport=false), so go through local + isNull.
++          try {
++            local.seedCause = arguments.exception.getCause();
++            if (NOT isNull(local.seedCause)) { current = local.seedCause; }
++          } catch (any eGet) {}
+         }
+ 
+         if (isSimpleValue(current)) {
+@@ -111,7 +140,6 @@
+         var sys = createObject("java", "java.lang.System");
+         var visited = [];
+         var depth = 0;
+-        var deepest = emptyRoot;
+ 
+         while (NOT isSimpleValue(current) AND depth LT arguments.depthCap) {
+           try {
+@@ -136,20 +164,20 @@
+           // Message: try struct access first, then getMessage().
+           try {
+             if (structKeyExists(current, "message")) {
+-              frame.message = Left(toString(current.message), 2000);
++              frame.message = Left(scrubSecrets(toString(current.message)), 2000);
+             }
+           } catch (any eMsg) {}
+           if (NOT len(frame.message)) {
+             try {
+               var m = current.getMessage();
+-              if (NOT isNull(m)) { frame.message = Left(toString(m), 2000); }
++              if (NOT isNull(m)) { frame.message = Left(scrubSecrets(toString(m)), 2000); }
+             } catch (any eGetMsg) {}
+           }
+ 
+           // Detail: CF-specific; plain Throwables don't have it.
+           try {
+             if (structKeyExists(current, "detail")) {
+-              frame.detail = Left(toString(current.detail), 2000);
++              frame.detail = Left(scrubSecrets(toString(current.detail)), 2000);
+             }
+           } catch (any eDet) {}
+ 
+@@ -192,7 +220,14 @@
+             }
+           } catch (any eDesc) {}
+           if (isSimpleValue(nextCause)) {
+-            try { nextCause = current.getCause(); } catch (any eGetCause) {}
++            // Root-cause capture bug (found 2026-12-03): every chain ends with getCause() == null.
++            // "nextCause = current.getCause()" then UNDEFINED nextCause, the isSimpleValue() below
++            // threw, and the outer catch discarded the whole chain - so cause_chain and the real
++            // root_cause_* were never stored for any ticket. Read through local + isNull instead.
++            try {
++              local.javaCause = current.getCause();
++              if (NOT isNull(local.javaCause)) { nextCause = local.javaCause; }
++            } catch (any eGetCause) {}
+           }
+           if (isSimpleValue(nextCause)) { break; }
+           current = nextCause;
+@@ -204,8 +239,16 @@
+         return result;
+ 
+       } catch (any e) {
+-        cflog(file = "TAO_error_fallback", type = "warning",
+-              text = "unwrapCauseChain failed: " & e.message);
++        try {
++          cflog(file = "TAO_error_fallback", type = "warning",
++                text = "unwrapCauseChain failed: " & e.message);
++        } catch (any eLog) {}
++        // Keep whatever frames were collected before the failure instead of discarding them.
++        try {
++          result.chainCount = arrayLen(result.chain);
++          result.root       = deepest;
++          return result;
++        } catch (any eKeep) {}
+         return { root = { type = "", message = "", detail = "", file = "", line = 0 },
+                  chain = [], chainCount = 0, truncated = false };
+       }
+@@ -263,6 +306,53 @@
+       }
+       diag.causeChainCount  = causeData.chainCount;
+       diag.causeTruncated   = causeData.truncated;
++
++      // A nested Java cause (e.g. java.sql.SQLException) carries no CF tag context. Fall back to
++      // the outer exception's first frame so the ticket still names the first relevant file:line.
++      if (causeData.chainCount GT 0 AND (NOT len(diag.rootCauseFile) OR val(diag.rootCauseLine) EQ 0)) {
++        try {
++          if (structKeyExists(arguments.exception, "tagContext")
++              AND isArray(arguments.exception.tagContext)
++              AND arrayLen(arguments.exception.tagContext) GTE 1
++              AND isStruct(arguments.exception.tagContext[1])) {
++            var outerFrame = arguments.exception.tagContext[1];
++            if (structKeyExists(outerFrame, "template")) diag.rootCauseFile = Left(toString(outerFrame.template), 500);
++            if (structKeyExists(outerFrame, "line") AND isNumeric(outerFrame.line)) diag.rootCauseLine = val(outerFrame.line);
++          }
++        } catch (any eOf) {}
++      }
++
++      // No cause chain (an unwrapped exception, e.g. a cfcatch passed straight in): the outer
++      // exception IS the root cause. Without this every root_cause_* column persisted NULL and
++      // the stored ticket lost the detail line that names e.g. the failing cfquery attribute.
++      if (causeData.chainCount EQ 0) {
++        diag.rootCauseType    = diag.errorType;
++        diag.rootCauseMessage = scrubSecrets(diag.errorMessage);
++        diag.rootCauseDetail  = scrubSecrets(diag.errorDetail);
++        try {
++          if (structKeyExists(arguments.exception, "tagContext")
++              AND isArray(arguments.exception.tagContext)
++              AND arrayLen(arguments.exception.tagContext) GTE 1
++              AND isStruct(arguments.exception.tagContext[1])) {
++            var rf = arguments.exception.tagContext[1];
++            if (structKeyExists(rf, "template")) diag.rootCauseFile = Left(toString(rf.template), 500);
++            if (structKeyExists(rf, "line") AND isNumeric(rf.line)) diag.rootCauseLine = val(rf.line);
++          }
++        } catch (any eRf) {}
++        // onError hands us coldfusion.runtime.EventHandlerException ("Event handler exception.").
++        // Prod stored no cause chain for any ticket Apr-Oct 2026, but the Java stack text always
++        // carries the real cause as its LAST "Caused by:" line (e.g. QueryTag$InvalidTagAttribute
++        // Exception, RequestTimedOutException). Prefer that over the wrapper.
++        try {
++          var cbLines = reMatch("Caused by: [^\r\n]+", diag.stackTrace);
++          if (arrayLen(cbLines)) {
++            var cb = trim(mid(cbLines[arrayLen(cbLines)], 12, 4000));
++            var cbSep = find(": ", cb);
++            diag.rootCauseType    = Left(cbSep ? left(cb, cbSep - 1) : cb, 255);
++            diag.rootCauseMessage = cbSep ? scrubSecrets(mid(cb, cbSep + 2, len(cb))) : "";
++          }
++        } catch (any eCb) {}
++      }
+ 
+       // Synthesize a display message when raw is empty (e.g., java.lang.NullPointerException
+       // whose getMessage() returns null). Prefer root cause; else first tag-context frame.
+@@ -336,6 +426,40 @@
+     </cfscript>
+   </cffunction>
+ 
++  <cffunction name="scrubSecrets" access="private" returntype="string" output="false"
++              hint="Redacts credentials, CSRF/session tokens and sensitive FORM values from exception text before it is stored in root_cause_* / cause_chain. Never throws.">
++    <cfargument name="text" type="string" required="true" />
++    <cfscript>
++      var out = arguments.text;
++      var sensitivePattern = "(password|passwd|pwd|token|csrf|secret|creditcard|cc_|ssn|apikey)";
++      try {
++        if (NOT len(out)) { return out; }
++        // key=value, key: value and "key":"value" pairs whose key looks sensitive
++        out = reReplaceNoCase(out,
++          "(\w*(password|passwd|pwd|token|csrf|secret|creditcard|ssn|api[_-]?key)\w*[""']?[ \t]*[=:][ \t]*[""']?)[^ \t\r\n""',;&)}\]]+",
++          "\1[REDACTED]", "ALL");
++        // Authorization headers: redact scheme and credential to end of line
++        out = reReplaceNoCase(out, "(authorization[""']?[ \t]*[=:][ \t]*[""']?)[^\r\n""']+", "\1[REDACTED]", "ALL");
++        // literal values of sensitive FORM fields submitted with this request
++        try {
++          for (var key in form) {
++            if (reFindNoCase(sensitivePattern, key) AND isSimpleValue(form[key]) AND len(form[key]) GTE 6) {
++              out = replaceNoCase(out, form[key], "[REDACTED]", "ALL");
++            }
++          }
++        } catch (any eForm) {}
++        // the session CSRF token, wherever it appears
++        try {
++          var tok = safeSessionRead("csrfToken");
++          if (len(tok) GTE 6) { out = replaceNoCase(out, tok, "[REDACTED]", "ALL"); }
++        } catch (any eTok) {}
++        return out;
++      } catch (any e) {
++        return "[unavailable - redaction failed]";
++      }
++    </cfscript>
++  </cffunction>
++
+   <cffunction name="sanitizeSql" access="private" returntype="string" output="false"
+               hint="Strips quoted string literals and numeric literals, replaces with ? placeholders.">
+     <cfargument name="rawSql" type="string" required="true" />
+@@ -354,6 +478,24 @@
+     <cfargument name="diagnostics" type="struct" required="true" />
+ 
+     <cfset var insRes = "" />
++    <cfset var d = arguments.diagnostics />
++    <!--- Clamp every VARCHAR to its column width (2026-04-04 / 04-05 / 04-17 DDL). Under strict
++          sql_mode one over-long value (e.g. a long Referer vs http_referer VARCHAR(2000)) fails the
++          whole INSERT, and the ticket survives only as a TAO_error_fallback cflog line. --->
++    <cfset d.errorType     = Left(d.errorType, 255) />
++    <cfset d.rootCauseType = Left(d.rootCauseType, 255) />
++    <cfset d.rootCauseFile = Left(d.rootCauseFile, 500) />
++    <cfset d.scriptName    = Left(d.scriptName, 500) />
++    <cfset d.httpMethod    = Left(d.httpMethod, 10) />
++    <cfset d.httpReferer   = Left(d.httpReferer, 2000) />
++    <cfset d.remoteIp      = Left(d.remoteIp, 45) />
++    <cfset d.userName      = Left(d.userName, 255) />
++    <cfset d.userEmail     = Left(d.userEmail, 255) />
++    <cfset d.cfContext     = Left(d.cfContext, 20) />
++    <cfset d.eventName     = Left(d.eventName, 100) />
++    <cfset d.environment   = Left(d.environment, 10) />
++    <cfset d.cfEngine      = Left(d.cfEngine, 100) />
++    <cfset d.serverName    = Left(d.serverName, 255) />
+     <cftry>
+       <cfquery datasource="#variables.dsn#" result="insRes">
+         INSERT INTO error_tickets (

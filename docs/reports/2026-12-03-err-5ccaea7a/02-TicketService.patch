@@ -1,0 +1,11 @@
+--- prod-assumed/services/TicketService.cfc (acc48360)
++++ patched/services/TicketService.cfc
+@@ -647,7 +647,7 @@
+ 
+ <cfset var resultQuery = "">
+ 
+-<cfquery result="result" name="resultQuery" >
++<cfquery result="result" name="resultQuery" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
+             SELECT 
+                 v.major, 
+                 v.minor, 
