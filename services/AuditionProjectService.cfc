@@ -54,7 +54,8 @@
     <cfargument name="new_payrate" type="string" required="false" default="">
     <cfargument name="new_buyout" type="string" required="false" default="">
     <!--- Additional booking form arguments --->
-    <cfargument name="new_incometypeid" type="numeric" required="false" default="0">
+    <!--- new_incometypeid: -1 = not supplied (leave unchanged); 0 = "Unknown" (a real incometypes row). --->
+    <cfargument name="new_incometypeid" type="numeric" required="false" default="-1">
     <cfargument name="new_netincome" type="string" required="false" default="">
     <cfargument name="new_paycycleid" type="numeric" required="false" default="0">
     <cfargument name="new_audprojectID" type="numeric" required="true">
@@ -124,7 +125,7 @@
             buyout = <cfqueryparam cfsqltype="CF_SQL_DECIMAL" value="#val(arguments.new_buyout)#" scale="2">
             <cfset first = false>
         </cfif>
-        <cfif isNumeric(arguments.new_incometypeid) AND arguments.new_incometypeid GT 0>
+        <cfif isNumeric(arguments.new_incometypeid) AND arguments.new_incometypeid GTE 0>
             <cfif NOT first>,</cfif>
             incometypeid = <cfqueryparam cfsqltype="CF_SQL_INTEGER" value="#arguments.new_incometypeid#">
             <cfset first = false>
