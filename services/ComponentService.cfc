@@ -19,7 +19,7 @@
 
 <cffunction output="false" name="SELpgcomps" access="public" returntype="query">
 
-<cfquery name="result">
+<cfquery name="result" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
  SELECT
 c.compID
 ,c.compName
