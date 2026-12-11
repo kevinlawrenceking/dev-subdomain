@@ -297,6 +297,11 @@
             </div>
         </cfoutput> --->
 
+        <!--- Ticket 2132: a failed save is reported here and the modal keeps the user's input. --->
+        <div class="form-group col-md-12">
+            <div class="alert alert-danger mb-2 js-project-update-error" role="alert" style="display:none;"></div>
+        </div>
+
         <div class="form-group text-center col-md-12">
             <button class="btn btn-xs btn-primary waves-effect mb-2 waves-light" style="background-color: #406e8e; border: #406e8e;" type="submit">Update</button>
         </div>
@@ -305,3 +310,68 @@
 </form>
 
 <script src="/app/assets/js/libs/parsleyjs/parsley.min.js"></script>
+
+<script>
+// Ticket 2132: save the Project Update modal over AJAX. On success the page reloads (as
+// before). On failure the modal stays open, keeps what was typed, and shows the error.
+(function ($) {
+    if (!$) return;
+    var $form = $('#projectupdate .modal-body form[action="/include/remote_aud_project_update2.cfm"]');
+    if (!$form.length) return;
+    var $err = $form.find('.js-project-update-error');
+    var $btn = $form.find('button[type="submit"]');
+    var saving = false;
+
+    function showError(message, fieldErrors) {
+        $form.find('.is-invalid').removeClass('is-invalid');
+        $form.find('.js-server-error').remove();
+        var hasFieldError = false;
+        $.each(fieldErrors || {}, function (name, text) {
+            var $field = $form.find('[name="' + name + '"]:visible').first();
+            if (!$field.length) return;
+            hasFieldError = true;
+            $field.addClass('is-invalid');
+            $('<div class="text-danger small js-server-error"></div>').text(text).insertAfter($field);
+        });
+        $err.text(message || 'Your changes could not be saved. Please try again.').show();
+        if (!hasFieldError && $err[0] && $err[0].scrollIntoView) $err[0].scrollIntoView({ block: 'nearest' });
+    }
+
+    $form.off('submit.taoProjectUpdate').on('submit.taoProjectUpdate', function (e) {
+        // Let Parsley block an invalid form; it re-fires submit itself once the form is valid.
+        var parsleyForm = (typeof $form.parsley === 'function') ? $form.parsley() : null;
+        if (parsleyForm && typeof parsleyForm.isValid === 'function' && !parsleyForm.isValid()) return;
+
+        e.preventDefault();
+        if (saving) return;
+        saving = true;
+        $err.hide().text('');
+        $form.find('.is-invalid').removeClass('is-invalid');
+        $form.find('.js-server-error').remove();
+        $btn.prop('disabled', true);
+
+        var leaving = false;
+        $.ajax({
+            url: $form.attr('action'),
+            type: 'POST',
+            data: $form.serialize(),
+            dataType: 'json'
+        }).done(function (res) {
+            if (res && res.success === true && res.data && res.data.redirect) {
+                leaving = true;
+                window.location.assign(res.data.redirect);
+                return;
+            }
+            showError(res && res.message, res && res.errors);
+        }).fail(function (xhr) {
+            var res = xhr && xhr.responseJSON;
+            var message = res && res.message;
+            if (message && res.ticketId) message += ' (Reference: ' + res.ticketId + ')';
+            if (!message && xhr && xhr.status === 403) message = 'Your session has expired or the security token is no longer valid. Copy anything you need, reload the page and try again.';
+            showError(message, res && res.errors);
+        }).always(function () {
+            if (!leaving) { saving = false; $btn.prop('disabled', false); }
+        });
+    });
+})(window.jQuery);
+</script>
