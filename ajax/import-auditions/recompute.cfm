@@ -934,7 +934,11 @@
             <!--- audsubcatid is required. Check if we have an explicit audsubcatid fact,
                  or if category text resolves to one. If neither, flag as problem. --->
             <cfset variables.hasAudSubCatId = structKeyExists(variables.rowData, "audsubcatid") and len(trim(variables.rowData.audsubcatid)) and val(variables.rowData.audsubcatid) gt 0>
-            <cfif not variables.hasAudSubCatId and structKeyExists(variables.rowData, "category") and len(trim(variables.rowData.category))>
+            <!--- Ticket 2822: a category chosen in the review grid (audcatid fact) is the user's
+                 decision. While its subcategory is still blank, do not fall back to the imported
+                 category text, which would silently undo the user's change. --->
+            <cfset variables.explicitCatId = structKeyExists(variables.rowData, "audcatid") ? val(variables.rowData.audcatid) : 0>
+            <cfif not variables.hasAudSubCatId and variables.explicitCatId lte 0 and structKeyExists(variables.rowData, "category") and len(trim(variables.rowData.category))>
                 <!--- Try resolving category text to audsubcatid --->
                 <cftry>
                     <cfset variables.resolvedSubCatId = variables.audService.resolveCategoryToSubCatId(variables.rowData.category)>
@@ -960,7 +964,7 @@
             <cfif not variables.hasAudSubCatId>
                 <cfset variables.errorCount++>
                 <!--- Ticket 2822: distinguish a blank category from text that was not recognised. --->
-                <cfset arrayAppend(variables.rowErrors, { field: "audsubcatid", error: variables.audService.missingCategoryMessage(structKeyExists(variables.rowData, "category") ? variables.rowData.category : "") })>
+                <cfset arrayAppend(variables.rowErrors, { field: "audsubcatid", error: (variables.explicitCatId gt 0 ? variables.audService.missingSubcategoryMessage() : variables.audService.missingCategoryMessage(structKeyExists(variables.rowData, "category") ? variables.rowData.category : "")) })>
             </cfif>
 
             <!--- Build validation summary JSON --->

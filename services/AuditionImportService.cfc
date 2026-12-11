@@ -1136,8 +1136,41 @@ component displayname="AuditionImportService" accessors="true" output="false" {
 
             var updatedFields = [];
 
-            for (var fieldName in arguments.fields) {
-                var newValue = arguments.fields[fieldName];
+            // Ticket 2822: the review grid sends the Category and Subcategory selects together
+            // (audcatid + audsubcatid). Validate the pair before anything is written; an
+            // incompatible or unknown pair rejects the whole request.
+            var fieldsToWrite = duplicate(arguments.fields);
+            var categoryPairInRequest = structKeyExists(fieldsToWrite, "audcatid") or structKeyExists(fieldsToWrite, "audsubcatid");
+            if (categoryPairInRequest) {
+                var reqCatText = structKeyExists(fieldsToWrite, "audcatid") and isSimpleValue(fieldsToWrite.audcatid) ? trim(fieldsToWrite.audcatid) : "";
+                var reqSubText = structKeyExists(fieldsToWrite, "audsubcatid") and isSimpleValue(fieldsToWrite.audsubcatid) ? trim(fieldsToWrite.audsubcatid) : "";
+                if ((len(reqCatText) and not reFind("^[0-9]{1,9}$", reqCatText)) or (len(reqSubText) and not reFind("^[0-9]{1,9}$", reqSubText))) {
+                    return fail(code = "VALIDATION_ERROR", message = "Invalid category selection");
+                }
+                var reqCatId = val(reqCatText);
+                var reqSubId = val(reqSubText);
+
+                if (!structKeyExists(fieldsToWrite, "audsubcatid") and reqCatId gt 0) {
+                    // Category sent on its own: keep the stored subcategory only while it still
+                    // belongs to the chosen category, otherwise clear it.
+                    var storedSubId = val(getRowFactValue(arguments.row_id, "audsubcatid"));
+                    if (storedSubId gt 0) {
+                        var storedPairCheck = validateCategoryPair(reqCatId, storedSubId);
+                        if (storedPairCheck.valid) reqSubId = storedSubId;
+                    }
+                }
+
+                var pairCheck = validateCategoryPair(reqCatId, reqSubId);
+                if (!pairCheck.valid) {
+                    return fail(code = "VALIDATION_ERROR", message = pairCheck.message, data = { "field": "audsubcatid", "reason": pairCheck.code });
+                }
+                // Store the category that the subcategory really belongs to.
+                fieldsToWrite["audcatid"] = pairCheck.audcatid gt 0 ? toString(pairCheck.audcatid) : "";
+                fieldsToWrite["audsubcatid"] = pairCheck.audsubcatid gt 0 ? toString(pairCheck.audsubcatid) : "";
+            }
+
+            for (var fieldName in fieldsToWrite) {
+                var newValue = fieldsToWrite[fieldName];
                 var isValid = true;
                 var normalizedVal = trim(newValue);
                 var errCode = "";
@@ -1191,7 +1224,9 @@ component displayname="AuditionImportService" accessors="true" output="false" {
                         // import-time resolution in ajax/import-auditions/recompute.cfm).
                         // Skip if the row already has an explicit audsubcatid so a typed
                         // name never clobbers a dropdown selection.
-                        if (len(normalizedVal)) {
+                        // Ticket 2822: when the request carries the Category / Subcategory
+                        // selects, those are authoritative and the text is stored as typed only.
+                        if (len(normalizedVal) and not categoryPairInRequest) {
                             try {
                                 var qExplicitCat = queryExecute(
                                     "SELECT normalized_value FROM import_auditions_facts
@@ -1217,6 +1252,9 @@ component displayname="AuditionImportService" accessors="true" output="false" {
                                             { datasource: application.datasource }
                                         );
                                         if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
+                                        // Ticket 2822: keep the Category select in step with it.
+                                        var resolvedPair = validateCategoryPair(0, resolvedSubCatId);
+                                        upsertRowFact(arguments.row_id, "audcatid", resolvedPair.audcatid);
                                     }
                                 }
                             } catch (any eCat) {
@@ -1224,24 +1262,10 @@ component displayname="AuditionImportService" accessors="true" output="false" {
                             }
                         }
                         break;
+                    case "audcatid":
                     case "audsubcatid":
-                        // Must be a valid "Other" subcategory ID
-                        if (len(normalizedVal)) {
-                            var qValidCat = queryExecute(
-                                "SELECT s.audsubcatid
-                                 FROM audsubcategories s
-                                 INNER JOIN audcategories a ON a.audcatid = s.audcatid
-                                 WHERE s.audsubcatid = :id AND a.isdeleted = 0 AND s.audsubcatname = 'Other'",
-                                { id: { value: val(normalizedVal), cfsqltype: "cf_sql_integer" } },
-                                { datasource: application.datasource }
-                            );
-                            if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
-                            if (qValidCat.recordCount eq 0) {
-                                isValid = false;
-                                errCode = "INVALID_CATEGORY";
-                                errMsg = "Invalid category selection";
-                            }
-                        }
+                        // Ticket 2822: any active subcategory is allowed (was: "Other" only).
+                        // The pair was validated by validateCategoryPair() before this loop.
                         break;
                 }
 
@@ -1306,6 +1330,10 @@ component displayname="AuditionImportService" accessors="true" output="false" {
                 );
                 if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
                 var missingCatMsg = missingCategoryMessage(qTypedCat.recordCount ? qTypedCat.normalized_value : "");
+                // Ticket 2822: a category is chosen in the grid but its subcategory is not yet.
+                if (val(getRowFactValue(arguments.row_id, "audcatid")) gt 0) {
+                    missingCatMsg = missingSubcategoryMessage();
+                }
                 queryExecute(
                     "INSERT INTO import_auditions_facts (row_id, column_id, field_name, raw_value, normalized_value, is_valid, validation_code, validation_message, updated_at)
                      VALUES (:row_id, 0, 'audsubcatid', '', '', 0, 'REQUIRED', :msg, NOW())
@@ -1609,7 +1637,7 @@ component displayname="AuditionImportService" accessors="true" output="false" {
                 "audition_date": "", "audition_time": "", "location": "", "medium": "",
                 "status": "", "callback_date": "", "booking_date": "", "self_tape": "0",
                 "notes": "", "contact_name": "", "contact_email": "", "category": "",
-                "audsubcatid": ""
+                "audsubcatid": "", "audcatid": ""
             };
 
             for (var fact in qFacts) {
@@ -1678,6 +1706,14 @@ component displayname="AuditionImportService" accessors="true" output="false" {
             if (audSubCatId eq 0) {
                 recordRowResult(row_id = arguments.row_id, job_id = arguments.job_id, action_taken = "failed", error_code = "MISSING_CATEGORY", error_message = "Audition category is required");
                 return { "success": false, "code": "MISSING_CATEGORY", "message": "Audition category is required" };
+            }
+
+            // Ticket 2822: never write a subcategory that is unknown, inactive, or that does not
+            // belong to the category chosen in the review grid.
+            var finalPairCheck = validateCategoryPair(val(audData.audcatid), audSubCatId);
+            if (!finalPairCheck.valid) {
+                recordRowResult(row_id = arguments.row_id, job_id = arguments.job_id, action_taken = "failed", error_code = finalPairCheck.code, error_message = finalPairCheck.message);
+                return { "success": false, "code": finalPairCheck.code, "message": finalPairCheck.message };
             }
 
             // D3) Determine event date (default to today if no date provided)
@@ -2098,12 +2134,134 @@ component displayname="AuditionImportService" accessors="true" output="false" {
                 });
             }
 
-            return ok(data = { "options": options });
+            // Ticket 2822: every active subcategory with its parent category, for the linked
+            // Category / Subcategory selects. Same relationship the standard audition forms
+            // use (audsubcategories.audcatid -> audcategories.audcatid).
+            var qSubs = queryExecute(
+                "SELECT s.audsubcatid, s.audsubcatname, s.audcatid
+                 FROM audsubcategories s
+                 INNER JOIN audcategories c ON c.audcatid = s.audcatid
+                 WHERE c.isdeleted = 0 AND s.isdeleted = 0
+                 ORDER BY c.audcatname, s.audsubcatname",
+                {},
+                { datasource: application.datasource }
+            );
+            if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
+
+            var subcategories = [];
+            for (var subRow in qSubs) {
+                arrayAppend(subcategories, {
+                    "audsubcatid": subRow.audsubcatid,
+                    "audsubcatname": subRow.audsubcatname,
+                    "audcatid": subRow.audcatid
+                });
+            }
+
+            return ok(data = { "options": options, "subcategories": subcategories });
 
         } catch (any e) {
             writeLog(file="import_auditions", text="[getCategoryOptions] ERROR: " & e.message);
             return fail(code = "QUERY_ERROR", message = "Failed to load category options: " & e.message);
         }
+    }
+
+    /**
+     * Ticket 2822: validate a Category / Subcategory selection against the reference tables.
+     *   - subcategory given: it must be active, under an active category, and (when a
+     *     category is also given) belong to that category.
+     *   - category only: it must be active.
+     *   - neither: valid (the selection is being cleared).
+     * Returns the category the subcategory really belongs to in audcatid.
+     */
+    public struct function validateCategoryPair(numeric audcatid = 0, numeric audsubcatid = 0) {
+        var res = {
+            "valid": true, "code": "", "message": "",
+            "audcatid": arguments.audcatid gt 0 ? int(arguments.audcatid) : 0,
+            "audsubcatid": arguments.audsubcatid gt 0 ? int(arguments.audsubcatid) : 0
+        };
+
+        if (res.audsubcatid gt 0) {
+            var qSub = queryExecute(
+                "SELECT s.audsubcatid, s.audcatid
+                 FROM audsubcategories s
+                 INNER JOIN audcategories c ON c.audcatid = s.audcatid
+                 WHERE s.audsubcatid = :id AND c.isdeleted = 0 AND s.isdeleted = 0",
+                { id: { value: res.audsubcatid, cfsqltype: "cf_sql_integer" } },
+                { datasource: application.datasource }
+            );
+            if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
+            if (qSub.recordCount eq 0) {
+                res.valid = false;
+                res.code = "INVALID_SUBCATEGORY";
+                res.message = "Invalid subcategory selection";
+                return res;
+            }
+            if (res.audcatid gt 0 and res.audcatid neq qSub.audcatid) {
+                res.valid = false;
+                res.code = "CATEGORY_MISMATCH";
+                res.message = "The subcategory does not belong to the selected category";
+                return res;
+            }
+            res.audcatid = qSub.audcatid;
+        } else if (res.audcatid gt 0) {
+            var qCat = queryExecute(
+                "SELECT c.audcatid FROM audcategories c WHERE c.audcatid = :id AND c.isdeleted = 0",
+                { id: { value: res.audcatid, cfsqltype: "cf_sql_integer" } },
+                { datasource: application.datasource }
+            );
+            if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
+            if (qCat.recordCount eq 0) {
+                res.valid = false;
+                res.code = "INVALID_CATEGORY";
+                res.message = "Invalid category selection";
+            }
+        }
+        return res;
+    }
+
+    /**
+     * Review message for a row whose category is chosen but whose subcategory is not.
+     */
+    public string function missingSubcategoryMessage() {
+        return "Subcategory is required";
+    }
+
+    /**
+     * Current normalized value of one fact on a row ("" when absent).
+     */
+    private string function getRowFactValue(required numeric row_id, required string field_name) {
+        var qFact = queryExecute(
+            "SELECT normalized_value FROM import_auditions_facts
+             WHERE row_id = :row_id AND field_name = :field_name",
+            {
+                row_id: { value: arguments.row_id, cfsqltype: "cf_sql_integer" },
+                field_name: { value: arguments.field_name, cfsqltype: "cf_sql_varchar" }
+            },
+            { datasource: application.datasource }
+        );
+        if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
+        if (qFact.recordCount eq 0 or isNull(qFact.normalized_value)) return "";
+        return qFact.normalized_value;
+    }
+
+    /**
+     * Upsert a system-set fact (no source column) as valid. Unique key: row_id + field_name.
+     */
+    private void function upsertRowFact(required numeric row_id, required string field_name, required string value) {
+        queryExecute(
+            "INSERT INTO import_auditions_facts (row_id, column_id, field_name, raw_value, normalized_value, is_valid, updated_at)
+             VALUES (:row_id, 0, :field_name, :val, :val, 1, NOW())
+             ON DUPLICATE KEY UPDATE
+                 normalized_value = :val, raw_value = :val, is_valid = 1,
+                 validation_code = NULL, validation_message = NULL, updated_at = NOW()",
+            {
+                row_id: { value: arguments.row_id, cfsqltype: "cf_sql_integer" },
+                field_name: { value: arguments.field_name, cfsqltype: "cf_sql_varchar" },
+                val: { value: arguments.value, cfsqltype: "cf_sql_varchar" }
+            },
+            { datasource: application.datasource }
+        );
+        if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
     }
 
     /**
@@ -2121,7 +2279,7 @@ component displayname="AuditionImportService" accessors="true" output="false" {
 
             // Validate audsubcatid is one of the "Other" subcategories
             var qValid = queryExecute(
-                "SELECT s.audsubcatid
+                "SELECT s.audsubcatid, s.audcatid
                  FROM audsubcategories s
                  INNER JOIN audcategories a ON a.audcatid = s.audcatid
                  WHERE s.audsubcatid = :id AND a.isdeleted = 0 AND s.audsubcatname = 'Other'",
@@ -2164,6 +2322,8 @@ component displayname="AuditionImportService" accessors="true" output="false" {
                     { datasource: application.datasource }
                 );
                 if (structKeyExists(request, "perfSvcQueryCount")) request.perfSvcQueryCount++;
+                // Ticket 2822: keep the row's Category select in step with the subcategory.
+                upsertRowFact(row.row_id, "audcatid", qValid.audcatid);
 
                 // Recompute row status: remove audsubcatid error, check remaining errors
                 var qErrors = queryExecute(

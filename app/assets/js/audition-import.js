@@ -138,11 +138,16 @@
             { value: '0', label: 'No' }
         ]},
         notes: { type: 'textarea', label: 'Notes', group: 'other' },
-        audsubcatid: { type: 'category_select', label: 'Category', group: 'project' }
+        audcatid: { type: 'category_select', label: 'Category', group: 'project' },
+        audsubcatid: { type: 'subcategory_select', label: 'Subcategory', group: 'project' }
     };
 
     // Category options loaded from server (populated on init)
     var categoryOptions = [];
+    // Ticket 2822: every active subcategory with its parent audcatid
+    var subcategoryOptions = [];
+    // Rows last drawn in the review grid, redrawn once the category lists arrive
+    var lastRenderedRows = null;
 
     // State
     var state = {
@@ -802,10 +807,21 @@
             if (cfGet(response, 'success')) {
                 var data = cfGet(response, 'data') || {};
                 categoryOptions = cfGet(data, 'options') || [];
-                console.log('[AUD] Loaded', categoryOptions.length, 'category options');
+                subcategoryOptions = cfGet(data, 'subcategories') || [];
+                console.log('[AUD] Loaded', categoryOptions.length, 'category options,', subcategoryOptions.length, 'subcategories');
                 populateHeaderCategorySelect();
+                // Rows that were drawn before the lists arrived have empty selects: redraw them.
+                if (lastRenderedRows) {
+                    renderRows(lastRenderedRows);
+                }
             }
         });
+
+        // Ticket 2822: the linked selects reuse the chained-select plugin of the standard
+        // audition forms (include/catupdateform.cfm). Load it once jQuery is known to exist.
+        if (!$j.fn.chained) {
+            $j.ajax({ url: '/app/assets/js/jquery.chained.js', dataType: 'script', cache: true });
+        }
     }
 
     function populateHeaderCategorySelect() {
@@ -860,42 +876,145 @@
         });
     }
 
-    function getCategoryNameById(audsubcatid) {
-        var id = parseInt(audsubcatid);
+    // ----------------------------------------------------------------
+    // Ticket 2822: linked Category / Subcategory selects
+    // A row stores one audsubcatid (the subcategory implies its category) plus an
+    // audcatid for the moment a category is chosen and its subcategory is not yet.
+    // ----------------------------------------------------------------
+
+    function categoryIdForSubcategory(audsubcatid) {
+        var id = parseInt(audsubcatid, 10) || 0;
+        if (!id) return 0;
+        for (var i = 0; i < subcategoryOptions.length; i++) {
+            if (parseInt(getVal(subcategoryOptions[i], 'audsubcatid'), 10) === id) {
+                return parseInt(getVal(subcategoryOptions[i], 'audcatid'), 10) || 0;
+            }
+        }
+        return 0;
+    }
+
+    function categoryNameById(audcatid) {
+        var id = parseInt(audcatid, 10) || 0;
         for (var i = 0; i < categoryOptions.length; i++) {
-            var optId = categoryOptions[i].audsubcatid || categoryOptions[i].AUDSUBCATID;
-            if (parseInt(optId) === id) {
-                return categoryOptions[i].audcatname || categoryOptions[i].AUDCATNAME;
+            if (parseInt(getVal(categoryOptions[i], 'audcatid'), 10) === id) {
+                return getVal(categoryOptions[i], 'audcatname');
             }
         }
         return '';
     }
 
-    function buildCategorySelect(rowId, currentValue, isDisabled) {
-        var val = currentValue ? parseInt(currentValue) : 0;
-        var missing = !val || val === 0;
-        var cls = missing ? 'is-invalid' : '';
-        var disabled = isDisabled ? ' disabled' : '';
-        var html = '<select class="form-control form-control-sm row-category-select ' + cls + '"' +
-            ' data-row-id="' + rowId + '"' + disabled +
-            ' style="font-size:11px;padding:1px 4px;min-width:100px;">';
-        html += '<option value=""' + (missing ? ' selected' : '') + '>-- Select --</option>';
+    function subcategoryNameById(audsubcatid) {
+        var id = parseInt(audsubcatid, 10) || 0;
+        for (var i = 0; i < subcategoryOptions.length; i++) {
+            if (parseInt(getVal(subcategoryOptions[i], 'audsubcatid'), 10) === id) {
+                return getVal(subcategoryOptions[i], 'audsubcatname');
+            }
+        }
+        return '';
+    }
+
+    // What the two selects should show for a row. A known subcategory decides the
+    // category; an unknown one is dropped; with no subcategory the stored category is used.
+    function resolveCategorySelection(audcatid, audsubcatid) {
+        var subId = parseInt(audsubcatid, 10) || 0;
+        var catOfSub = categoryIdForSubcategory(subId);
+        if (subId && catOfSub) {
+            return { catId: catOfSub, subId: subId };
+        }
+        var catId = parseInt(audcatid, 10) || 0;
+        if (!categoryNameById(catId)) catId = 0;
+        return { catId: catId, subId: 0 };
+    }
+
+    function categoryOptionsHtml(catId) {
+        var html = '<option value=""' + (catId ? '' : ' selected') + '>-- Select --</option>';
         categoryOptions.forEach(function(opt) {
-            var id = opt.audsubcatid || opt.AUDSUBCATID;
-            var name = opt.audcatname || opt.AUDCATNAME;
-            var selected = (parseInt(id) === val) ? ' selected' : '';
-            html += '<option value="' + id + '"' + selected + '>' + escapeHtml(name) + '</option>';
+            var id = parseInt(getVal(opt, 'audcatid'), 10) || 0;
+            html += '<option value="' + id + '"' + (id === catId ? ' selected' : '') + '>' +
+                escapeHtml(getVal(opt, 'audcatname')) + '</option>';
         });
-        html += '</select>';
         return html;
     }
 
-    function handleInlineCategoryChange($select) {
-        var rowId = $select.data('row-id');
-        var val = $select.val();
+    // Every subcategory, each tagged with its category in data-chained (the markup the
+    // standard forms use). chainSelects() then keeps only those of the chosen category.
+    function subcategoryOptionsHtml(subId) {
+        var html = '<option value="">-- Select --</option>';
+        subcategoryOptions.forEach(function(opt) {
+            var id = parseInt(getVal(opt, 'audsubcatid'), 10) || 0;
+            var catId = parseInt(getVal(opt, 'audcatid'), 10) || 0;
+            html += '<option value="' + id + '" data-chained="' + catId + '"' + (id === subId ? ' selected' : '') + '>' +
+                escapeHtml(getVal(opt, 'audsubcatname')) + '</option>';
+        });
+        return html;
+    }
+
+    function buildCategorySelect(rowId, audcatid, audsubcatid) {
+        var sel = resolveCategorySelection(audcatid, audsubcatid);
+        return '<select class="form-control form-control-sm row-category-select' + (sel.catId ? '' : ' is-invalid') + '"' +
+            ' data-row-id="' + rowId + '" aria-label="Category"' +
+            ' style="font-size:11px;padding:1px 4px;min-width:100px;">' +
+            categoryOptionsHtml(sel.catId) + '</select>';
+    }
+
+    function buildSubcategorySelect(rowId, audcatid, audsubcatid) {
+        var sel = resolveCategorySelection(audcatid, audsubcatid);
+        return '<select class="form-control form-control-sm row-subcategory-select' + (sel.subId ? '' : ' is-invalid') + '"' +
+            ' data-row-id="' + rowId + '" aria-label="Subcategory"' +
+            ' style="font-size:11px;padding:1px 4px;min-width:100px;">' +
+            subcategoryOptionsHtml(sel.subId) + '</select>';
+    }
+
+    // Make $sub list only the subcategories of the category chosen in $cat, and clear its
+    // selection when that no longer fits. Uses the chained plugin; the fallback does the
+    // same thing if the plugin has not loaded.
+    function chainSelects($cat, $sub) {
+        if (!$cat.length || !$sub.length) return;
+        if ($j.fn.chained) {
+            try {
+                $sub.chained($cat);
+                return;
+            } catch (e) {
+                console.error('[AUD] chained plugin failed, using fallback:', e);
+            }
+        }
+        var backupHtml = $sub.html();
+        function update() {
+            var current = $sub.val() || '';
+            var catVal = String($cat.val() || '');
+            var kept = false;
+            $sub.html(backupHtml);
+            $sub.find('option').each(function() {
+                var $opt = $j(this);
+                if ($opt.val() === '') return;
+                if (String($opt.attr('data-chained')) === catVal) {
+                    if ($opt.val() === current) {
+                        $opt.prop('selected', true);
+                        kept = true;
+                    }
+                } else {
+                    $opt.remove();
+                }
+            });
+            $sub.prop('disabled', $sub.find('option').length === 1);
+            if (!kept) $sub.trigger('change');
+        }
+        $cat.on('change', update);
+        update();
+    }
+
+    // Saves a row's Category + Subcategory. Runs on the subcategory's change event, which
+    // also fires when a category change clears or restores the subcategory.
+    function handleInlineCategoryChange($sub) {
+        var rowId = $sub.data('row-id');
+        var $row = $sub.closest('tr');
+        var $cat = $row.find('.row-category-select');
+        var catVal = $cat.val() || '';
+        var subVal = $sub.val() || '';
         var csrfToken = $j('#csrf-token').val() || '';
 
-        $select.prop('disabled', true);
+        $cat.prop('disabled', true);
+        $sub.prop('disabled', true);
         $j.ajax({
             url: '/ajax/import-auditions/fact_update.cfm?bypass=1',
             type: 'POST',
@@ -904,27 +1023,34 @@
             data: JSON.stringify({
                 job_id: state.jobId,
                 row_id: rowId,
-                fields: { audsubcatid: val },
+                fields: { audcatid: catVal, audsubcatid: subVal },
                 csrf_token: csrfToken
             }),
             success: function(response) {
-                $select.prop('disabled', false);
-                if (cfGet(response, 'success')) {
-                    // Update visual state
-                    if (val) {
-                        $select.removeClass('is-invalid');
-                    } else {
-                        $select.addClass('is-invalid');
-                    }
-                    // Refresh to update status badges and stats
-                    loadRows();
-                } else {
+                if (!cfGet(response, 'success')) {
                     showAlert('error', cfGet(response, 'message') || 'Update failed');
+                    loadRows();
+                    return;
                 }
+                if (subVal) {
+                    // Complete selection: refresh status badges and stats
+                    loadRows();
+                    return;
+                }
+                // Subcategory still to be chosen: keep the row where it is (a reload could
+                // move it to another tab) and show what is missing.
+                $cat.prop('disabled', false).toggleClass('is-invalid', !catVal);
+                $sub.prop('disabled', $sub.find('option').length === 1).addClass('is-invalid');
+                var savedRow = cfGet(cfGet(response, 'data') || {}, 'row') || {};
+                var newStatus = cfGet(savedRow, 'status');
+                if (newStatus) {
+                    $row.find('.status-badge').attr('class', 'status-badge status-' + newStatus).text(newStatus);
+                }
+                updateStats();
             },
             error: function(xhr) {
-                $select.prop('disabled', false);
                 showErrorWithDebug(xhr, 'Category update failed.');
+                loadRows();
             }
         });
     }
@@ -933,7 +1059,7 @@
         console.log('[AUD] Loading rows for job:', state.jobId, 'Filter:', state.currentFilter);
 
         // Show loading indicator
-        $j('#review-tbody').html('<tr><td colspan="9" class="text-center p-4"><i class="fe-loader fe-spin"></i> Loading rows...</td></tr>');
+        $j('#review-tbody').html('<tr><td colspan="10" class="text-center p-4"><i class="fe-loader fe-spin"></i> Loading rows...</td></tr>');
 
         var url = '/ajax/import-auditions/rows.cfm?bypass=1&job_id=' + state.jobId +
             '&status=' + encodeURIComponent(state.currentFilter) +
@@ -962,11 +1088,11 @@
                 updateStats();
             } else {
                 console.error('[AUD] Load rows failed with code:', cfGet(response, 'code'));
-                $j('#review-tbody').html('<tr><td colspan="9" class="text-center text-danger">' + escapeHtml(cfGet(response, 'message') || 'Unknown error') + '</td></tr>');
+                $j('#review-tbody').html('<tr><td colspan="10" class="text-center text-danger">' + escapeHtml(cfGet(response, 'message') || 'Unknown error') + '</td></tr>');
             }
         }).fail(function(xhr, status, error) {
             console.error('[AUD] Load rows HTTP error:', xhr.status, status, error);
-            $j('#review-tbody').html('<tr><td colspan="9" class="text-center text-danger">Failed to load rows. Please refresh the page.</td></tr>');
+            $j('#review-tbody').html('<tr><td colspan="10" class="text-center text-danger">Failed to load rows. Please refresh the page.</td></tr>');
         });
     }
 
@@ -977,8 +1103,9 @@
     }
 
     function renderRows(rows) {
+        lastRenderedRows = rows;
         if (!rows || rows.length === 0) {
-            $j('#review-tbody').html('<tr><td colspan="9" class="text-center text-muted p-4">No rows found</td></tr>');
+            $j('#review-tbody').html('<tr><td colspan="10" class="text-center text-muted p-4">No rows found</td></tr>');
             return;
         }
 
@@ -999,6 +1126,7 @@
             var audDate = getVal(data, 'audition_date') || '-';
             var contact = getVal(data, 'contact_name') || '-';
             var audsubcatid = getVal(data, 'audsubcatid') || '';
+            var audcatid = getVal(data, 'audcatid') || '';
 
             var rowClass = rowStatus === 'imported' ? 'table-light' : (rowStatus === 'ignored' ? 'table-light text-muted' : '');
             html += '<tr data-row-id="' + rowId + '" class="' + rowClass + '">';
@@ -1011,18 +1139,18 @@
             html += '<td>' + escapeHtml(audDate) + '</td>';
             html += '<td>' + escapeHtml(contact) + '</td>';
 
-            // Category inline dropdown
-            html += '<td>';
-            if (rowStatus === 'imported') {
-                var catName = getCategoryNameById(audsubcatid);
-                html += catName ? escapeHtml(catName) : '<span class="text-muted">-</span>';
-            } else if (rowStatus === 'ignored') {
-                var catName2 = getCategoryNameById(audsubcatid);
-                html += catName2 ? '<span class="text-muted">' + escapeHtml(catName2) + '</span>' : '<span class="text-muted">-</span>';
+            // Category + Subcategory linked dropdowns (ticket 2822)
+            if (rowStatus === 'imported' || rowStatus === 'ignored') {
+                var selShown = resolveCategorySelection(audcatid, audsubcatid);
+                var catShown = categoryNameById(selShown.catId);
+                var subShown = subcategoryNameById(selShown.subId);
+                var mutedCls = rowStatus === 'ignored' ? ' class="text-muted"' : '';
+                html += '<td>' + (catShown ? '<span' + mutedCls + '>' + escapeHtml(catShown) + '</span>' : '<span class="text-muted">-</span>') + '</td>';
+                html += '<td>' + (subShown ? '<span' + mutedCls + '>' + escapeHtml(subShown) + '</span>' : '<span class="text-muted">-</span>') + '</td>';
             } else {
-                html += buildCategorySelect(rowId, audsubcatid, false);
+                html += '<td>' + buildCategorySelect(rowId, audcatid, audsubcatid) + '</td>';
+                html += '<td>' + buildSubcategorySelect(rowId, audcatid, audsubcatid) + '</td>';
             }
-            html += '</td>';
 
             html += '<td><span class="status-badge status-' + rowStatus + '">' + rowStatus + '</span></td>';
             html += '<td>';
@@ -1047,7 +1175,7 @@
 
             // Show validation errors
             if (rowStatus === 'problem' && errors && errors.length > 0) {
-                html += '<tr class="bg-light"><td colspan="9">';
+                html += '<tr class="bg-light"><td colspan="10">';
                 html += '<small class="text-danger">';
                 errors.forEach(function(err) {
                     var errField = err.field || err.FIELD || '';
@@ -1059,7 +1187,7 @@
 
             // Show duplicate info
             if (rowStatus === 'dupe' && duplicates && duplicates.length > 0) {
-                html += '<tr class="bg-warning-light"><td colspan="9">';
+                html += '<tr class="bg-warning-light"><td colspan="10">';
                 html += '<small class="text-warning"><i class="fe-alert-triangle"></i> ';
                 var dupeProject = duplicates[0].project_name || duplicates[0].PROJECT_NAME || 'Unknown';
                 var dupeRole = duplicates[0].role_name || duplicates[0].ROLE_NAME || '';
@@ -1094,8 +1222,13 @@
             singleRowAction($j(this).data('row-id'), 'create');
         });
 
-        // Bind inline category dropdowns
-        $j('.row-category-select').on('change', function() {
+        // Link each row's Subcategory select to its own Category select, then bind the
+        // save. Chaining first, so the plugin's initial sync does not trigger a save.
+        $j('#review-tbody .row-subcategory-select').each(function() {
+            var $sub = $j(this);
+            chainSelects($sub.closest('tr').find('.row-category-select'), $sub);
+        });
+        $j('#review-tbody .row-subcategory-select').on('change', function() {
             handleInlineCategoryChange($j(this));
         });
 
@@ -1307,7 +1440,7 @@
 
         var fieldGroups = {
             'Contact': ['contact_name', 'contact_email'],
-            'Project': ['project_name', 'role_name', 'audsubcatid', 'casting_director', 'agency'],
+            'Project': ['project_name', 'role_name', 'audcatid', 'audsubcatid', 'casting_director', 'agency'],
             'Schedule': ['audition_date', 'audition_time', 'callback_date', 'booking_date'],
             'Details': ['location', 'medium', 'status', 'self_tape'],
             'Other': ['notes']
@@ -1333,7 +1466,7 @@
         var relevantFields = new Set(fieldsWithData.concat(fieldsWithErrors));
 
         // Always show core fields
-        ['project_name', 'role_name', 'audsubcatid', 'audition_date', 'contact_name'].forEach(function(f) {
+        ['project_name', 'role_name', 'audcatid', 'audsubcatid', 'audition_date', 'contact_name'].forEach(function(f) {
             relevantFields.add(f);
         });
 
@@ -1388,6 +1521,9 @@
 
         $j('#edit-modal-body').html(html);
 
+        // Ticket 2822: Subcategory lists only the chosen Category's subcategories
+        chainSelects($j('#edit-audcatid'), $j('#edit-audsubcatid'));
+
         bsModal('#edit-modal', 'show');
     }
 
@@ -1418,15 +1554,12 @@
                 break;
 
             case 'category_select':
-                html = '<select class="form-control form-control-sm ' + inputClass + '" name="' + field + '">';
-                html += '<option value="">-- Select Category --</option>';
-                var currentVal = value ? parseInt(value) : 0;
-                categoryOptions.forEach(function(opt) {
-                    var id = opt.audsubcatid || opt.AUDSUBCATID;
-                    var name = opt.audcatname || opt.AUDCATNAME;
-                    var selected = (parseInt(id) === currentVal) ? ' selected' : '';
-                    html += '<option value="' + id + '"' + selected + '>' + escapeHtml(name) + '</option>';
-                });
+            case 'subcategory_select':
+                // Ticket 2822: both selects are drawn from the row's stored pair, not from
+                // the single field value, so the category always matches the subcategory.
+                var pairSel = resolveCategorySelection(getVal(currentEditData, 'audcatid'), getVal(currentEditData, 'audsubcatid'));
+                html = '<select class="form-control form-control-sm ' + inputClass + '" name="' + field + '" id="edit-' + field + '">';
+                html += (fieldDef.type === 'category_select') ? categoryOptionsHtml(pairSel.catId) : subcategoryOptionsHtml(pairSel.subId);
                 html += '</select>';
                 break;
 

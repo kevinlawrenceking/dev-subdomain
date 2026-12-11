@@ -618,12 +618,13 @@ input[type="date"].form-control-sm {
                                     <option value="">-- Set All --</option>
                                 </select>
                             </th>
+                            <th width="140">Subcategory</th>
                             <th width="80">Status</th>
                             <th width="100">Action</th>
                         </tr>
                     </thead>
                     <tbody id="review-tbody">
-                        <tr><td colspan="9" class="text-center p-4"><i class="fe-loader fe-spin"></i> Loading rows...</td></tr>
+                        <tr><td colspan="10" class="text-center p-4"><i class="fe-loader fe-spin"></i> Loading rows...</td></tr>
                     </tbody>
                 </table>
             </div>
