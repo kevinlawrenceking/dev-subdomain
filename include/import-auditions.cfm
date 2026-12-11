@@ -319,7 +319,7 @@ input[type="date"].form-control-sm {
         </a>
         <p class="text-muted small mt-1 mb-0">Columns are flexible &mdash; this template has the most common ones as a starting point.</p>
         <cfif len(categoryNamesList)>
-            <p class="text-muted small mt-1 mb-0"><strong>Valid Category values:</strong> <cfoutput>#encodeForHTML(categoryNamesList)#</cfoutput></p>
+            <p class="text-muted small mt-1 mb-0"><strong>Valid Category values:</strong> <cfoutput>#encodeForHTML(categoryNamesList)#</cfoutput>. To set a subcategory, write it after the category, for example <em>TV - One Hour</em>. A category on its own is filed under <em>Other</em>.</p>
         </cfif>
     </div>
 

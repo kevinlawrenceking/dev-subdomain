@@ -959,7 +959,8 @@
             </cfif>
             <cfif not variables.hasAudSubCatId>
                 <cfset variables.errorCount++>
-                <cfset arrayAppend(variables.rowErrors, { field: "audsubcatid", error: "Audition category is required" })>
+                <!--- Ticket 2822: distinguish a blank category from text that was not recognised. --->
+                <cfset arrayAppend(variables.rowErrors, { field: "audsubcatid", error: variables.audService.missingCategoryMessage(structKeyExists(variables.rowData, "category") ? variables.rowData.category : "") })>
             </cfif>
 
             <!--- Build validation summary JSON --->

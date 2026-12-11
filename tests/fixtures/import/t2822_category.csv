@@ -1,0 +1,6 @@
+project_name,role_name,casting_director,audition_date,category,notes
+Sample Drama,Lead,Test Caster,05/02/2026,TV – one hour,en dash from Excel autocorrect -> TV / One Hour (7)
+Sample Feature,Support,Test Caster,05/03/2026,TV,category only -> TV / Other (11)
+Sample Spot,Driver,Test Caster,05/04/2026,,blank -> "Audition category is required"
+Sample Play,Chorus,Test Caster,05/05/2026,Podcast,unknown -> "Category 'Podcast' was not recognised"
+Sample Tour,Voice,Test Caster,05/06/2026,Regional,ambiguous subcategory -> not recognised
