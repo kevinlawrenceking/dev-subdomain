@@ -123,6 +123,56 @@
 <cfparam name="status_completed" default="N" />
 <cfparam name="status_future" default="N" />
 
+<!--- Ticket 2827: production once failed here with "Variable CONTACTID is undefined" on
+      /app/contact/?contactid=157718 (a valid contact of the requesting user). With the DEV
+      code that should not happen: pgload.cfm cfparams contactid before this page, so the bare
+      lookup either finds url.contactid or the default 0. The cause is unconfirmed (suspected:
+      the implicit scope lookup failing once on the shared CF instance). Defensive handling:
+        - read contactid explicitly (variables, then url, then form) instead of relying on
+          the implicit scope search, and log the exact #2827 signature if it recurs;
+        - require a numeric id for an existing contact owned by the signed-in user
+          (administrators excepted), otherwise show "Relationship not found" in the page,
+          not an exception and not a redirect; the page layout still renders. --->
+<cfset contactIdSource = "" />
+<cfset resolvedContactId = "" />
+<cfif structKeyExists(variables, "contactid") AND isSimpleValue(variables.contactid) AND reFind("^[0-9]{1,10}$", trim(variables.contactid)) AND val(variables.contactid) GT 0>
+    <cfset resolvedContactId = trim(variables.contactid) />
+    <cfset contactIdSource = "variables" />
+<cfelseif structKeyExists(url, "contactid") AND len(trim(url.contactid))>
+    <cfset resolvedContactId = trim(url.contactid) />
+    <cfset contactIdSource = "url" />
+<cfelseif structKeyExists(form, "contactid") AND len(trim(form.contactid))>
+    <cfset resolvedContactId = trim(form.contactid) />
+    <cfset contactIdSource = "form" />
+</cfif>
+<cfif NOT isDefined("contactid") AND contactIdSource EQ "url">
+    <cflog file="contact_page_guard" type="warning" text="2827 signature: bare contactid undefined although url.contactid=#left(url.contactid, 20)# | user=#val(session.userid)# | qs=#left(cgi.query_string, 200)#" />
+</cfif>
+
+<cfset contactPageProblem = "" />
+<cfif NOT reFind("^[0-9]{1,10}$", resolvedContactId) OR val(resolvedContactId) EQ 0>
+    <cfset contactPageProblem = "missing or invalid contactid (source=#contactIdSource#, value=#left(resolvedContactId, 20)#)" />
+<cfelse>
+    <cfset contactOwnerId = request.svc("ContactService").getContactOwnerId(contactid = val(resolvedContactId)) />
+    <cfset contactViewerIsAdmin = structKeyExists(session, "userrole") AND listFindNoCase("Admin,Administrator", session.userrole) />
+    <cfif contactOwnerId EQ 0>
+        <cfset contactPageProblem = "contact #val(resolvedContactId)# does not exist or is deleted" />
+    <cfelseif contactOwnerId NEQ val(session.userid) AND NOT contactViewerIsAdmin>
+        <cfset contactPageProblem = "contact #val(resolvedContactId)# belongs to user #contactOwnerId#" />
+    </cfif>
+</cfif>
+<cfif len(contactPageProblem)>
+    <cflog file="contact_page_guard" type="warning" text="Contact page not shown: #contactPageProblem# | user=#val(session.userid)# | qs=#left(cgi.query_string, 200)#" />
+    <div class="alert alert-warning m-3" role="alert" data-contact-guard="not-found">
+        <h5 class="alert-heading">Relationship not found</h5>
+        <p class="mb-2">This relationship does not exist, was deleted, or is not available to your account.</p>
+        <a href="/app/contacts/" class="alert-link">Back to Relationships</a>
+    </div>
+<cfelse>
+<!--- The rest of the page renders only for a valid, owned contact (closed at end of file).
+      cfexit would act as cfabort here and cut off the layout's footer scripts. --->
+<cfset contactid = val(resolvedContactId) />
+
 <cfset currentid = contactid />
 <cfset session.currentpage = "/app/contact/?contactid=#currentid#" />
 
@@ -1679,3 +1729,4 @@ document.addEventListener("DOMContentLoaded", function () {
 </cfif>
 
 <cfinclude template="/include/email_options_modal.cfm" />
+</cfif><!--- Ticket 2827: end of the valid-contact branch --->

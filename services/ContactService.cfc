@@ -2129,4 +2129,18 @@ ORDER BY contactfullname
 
 <cfreturn result>
 </cffunction>
+
+<!--- Ticket 2827: owner of a contact, for the contact page guard. Returns 0 when the
+      contact does not exist (contactdetails is the live-contact view). --->
+<cffunction output="false" name="getContactOwnerId" access="public" returntype="numeric">
+    <cfargument name="contactid" type="numeric" required="true">
+    <cfquery name="local.qOwner">
+        SELECT userid
+        FROM contactdetails
+        WHERE contactid = <cfqueryparam value="#arguments.contactid#" cfsqltype="cf_sql_integer">
+        LIMIT 1
+    </cfquery>
+    <cfif structKeyExists(request,"perfSvcQueryCount")><cfset request.perfSvcQueryCount++></cfif>
+    <cfreturn local.qOwner.recordcount ? val(local.qOwner.userid) : 0>
+</cffunction>
 </cfcomponent>
