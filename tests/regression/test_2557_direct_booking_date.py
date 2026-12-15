@@ -12,7 +12,9 @@ class DirectBookingDate(unittest.TestCase):
         cols = body[body.index("INSERT INTO audprojects"):body.index(") VALUES (")]
         self.assertLess(cols.index("audprojectdate"), cols.index("projdate"))
         vals = body[body.index(") VALUES ("):]
-        dated = vals[vals.index("<cfif isDate(arguments.new_eventStart)>"):vals.index("</cfif>")]
+        # Ticket 2832 replaced isDate() with the strict check; blank still takes the fallback.
+        self.assertIn("checkIsoDate(input = arguments.new_eventStart, allowBlank = true)", body)
+        dated = vals[vals.index("<cfif NOT local.dateCheck.blank>"):vals.index("</cfif>")]
         with_date, without = dated.split("<cfelse>")
         self.assertEqual(with_date.count('cfsqltype="CF_SQL_DATE" value="#arguments.new_eventStart#"'), 2)
         self.assertEqual([ln.strip() for ln in without.strip().splitlines()], ["NOW(),", "CURDATE()"])
