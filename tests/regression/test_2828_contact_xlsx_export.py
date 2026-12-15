@@ -312,10 +312,13 @@ class CrossUserIsolation(unittest.TestCase):
     def test_another_users_contact_ids_return_nothing(self):
         body = cf_function(src("services/ContactService.cfc"), "SELcontactdetails_23888")
         (attrs, sql), = list(cfqueries(body))
+        # Literal-valued params (value="Active") have no variable to bind; inline them as SQL text.
+        sql = re.sub(r'<cfqueryparam[^>]*value="([A-Za-z0-9 _-]*)"[^>]*>',
+                     lambda m: "'" + m.group(1) + "'", sql)
         sql = cfsql_to_driver(sql)
         with dev_ro() as cur:
-            cur.execute("SELECT d.contactid, d.userid FROM contactdetails d WHERE d.contactStatus = 'Active' "
-                        "ORDER BY d.contactid DESC LIMIT 1")
+            cur.execute("SELECT d.contactid AS contactid, d.userid AS userid FROM contactdetails d "
+                        "WHERE d.contactStatus = 'Active' ORDER BY d.contactid DESC LIMIT 1")
             row = cur.fetchone()
             if not row:
                 self.skipTest("no active contacts on dev")
@@ -325,7 +328,7 @@ class CrossUserIsolation(unittest.TestCase):
             cur.execute(sql, {"userId": row["userid"], "idList": ids})
             self.assertEqual(len(cur.fetchall()), 1)
             cur.execute(sql, {"userId": other, "idList": ids})
-            self.assertEqual(cur.fetchall(), [], "another user's contact id must not export")
+            self.assertEqual(len(cur.fetchall()), 0, "another user's contact id must not export")
 
 
 if __name__ == "__main__":
