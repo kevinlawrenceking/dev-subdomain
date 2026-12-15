@@ -44,12 +44,26 @@
         4 = Phone   -> col3
         5 = Email   -> col4
 --->
-<cfset orderClause = "ORDER BY col1 ASC">
+<!--- Ticket 2823: namesort = "last" sorts the Name column by the derived last name, then
+      the full name, then contactid so equal keys keep a stable order across pages.
+      Anything other than "last" keeps the existing full-name order. --->
+<cfset nameSortLast = structKeyExists(form, "namesort") AND form.namesort IS "last">
+<cfinclude template="/include/qry/contact_lastname_sort.cfm" />
+<cfset nameOrder = "col1 ASC">
+<cfif nameSortLast>
+    <cfset nameOrder = lastNameSortSql & " ASC, col1 ASC, contactid ASC">
+</cfif>
+<cfset orderClause = "ORDER BY " & nameOrder>
 <cfif structKeyExists(form, "order[0][column]")>
     <cfset orderCol = val(form["order[0][column]"])>
     <cfset orderDir = (structKeyExists(form, "order[0][dir]") AND form["order[0][dir]"] IS "desc") ? "DESC" : "ASC">
+    <cfif nameSortLast>
+        <cfset nameOrder = lastNameSortSql & " " & orderDir & ", col1 " & orderDir & ", contactid " & orderDir>
+    <cfelse>
+        <cfset nameOrder = "col1 " & orderDir>
+    </cfif>
     <cfswitch expression="#orderCol#">
-        <cfcase value="1"><cfset orderClause = "ORDER BY col1 " & orderDir></cfcase>
+        <cfcase value="1"><cfset orderClause = "ORDER BY " & nameOrder></cfcase>
         <cfcase value="2"><cfset orderClause = "ORDER BY col2b " & orderDir></cfcase>
         <cfcase value="3"><cfset orderClause = "ORDER BY col5 " & orderDir></cfcase>
         <cfcase value="4"><cfset orderClause = "ORDER BY col3 " & orderDir></cfcase>

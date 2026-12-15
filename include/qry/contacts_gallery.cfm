@@ -8,6 +8,9 @@
     <cfabort>
 </cfif>
 
+<cfinclude template="/include/contact_namesort.cfm" />
+<cfinclude template="/include/qry/contact_lastname_sort.cfm" />
+
 <cfquery name="galleryContacts">
     SELECT contactid, col1, col2b, col3, col4, col5, hlink
     FROM #contacts_table#
@@ -38,5 +41,10 @@
         )
     </cfif>
 
-    ORDER BY col1
+    <!--- Ticket 2823: same name order as the table view (contacts_ss.cfm). --->
+    <cfif namesort EQ "last">
+        ORDER BY #preserveSingleQuotes(lastNameSortSql)# ASC, col1 ASC, contactid ASC
+    <cfelse>
+        ORDER BY col1
+    </cfif>
 </cfquery>

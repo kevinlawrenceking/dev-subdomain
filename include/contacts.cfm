@@ -30,6 +30,7 @@ Tables: contactdetails, contactitems, contactsimport, tags_user, fusystemusers
 <cfparam name="page" default="1" />
 <cfparam name="pageSize" default="12" />
 <cfparam name="gallerysearch" default="" />
+<cfinclude template="/include/contact_namesort.cfm" />
 
 <!--- Session State Management --->
 <cfif NOT isDefined('session.pgaction')>
@@ -227,6 +228,20 @@ Tables: contactdetails, contactitems, contactsimport, tags_user, fusystemusers
                         <a href="/app/contacts/?view=glry<cfif bytag neq ''>&bytag=#urlEncodedFormat(bytag)#</cfif><cfif byimport neq ''>&byimport=#urlEncodedFormat(byimport)#</cfif>" class="btn btn-xs #glry_btn# waves-effect waves-light" title="Gallery View">
                             <i class="mdi mdi-drag fa-2x"></i>
                         </a>
+                        <!--- Ticket 2823: sort names by first name (full name as typed) or by last name.
+                              Applies to the table and the gallery; kept in the session. --->
+                        <cfset nameSortParams = "view=" & urlEncodedFormat(view) />
+                        <cfif view eq "glry" AND ctab neq "all"><cfset nameSortParams = nameSortParams & "&ctab=" & urlEncodedFormat(ctab) /></cfif>
+                        <cfif bytag neq ""><cfset nameSortParams = nameSortParams & "&bytag=" & urlEncodedFormat(bytag) /></cfif>
+                        <cfif byimport neq ""><cfset nameSortParams = nameSortParams & "&byimport=" & urlEncodedFormat(byimport) /></cfif>
+                        <cfif view eq "glry" AND len(trim(gallerysearch))><cfset nameSortParams = nameSortParams & "&gallerysearch=" & urlEncodedFormat(gallerysearch) /></cfif>
+                        <cfset firstsort_btn = (namesort eq "first") ? "btn-secondary" : "btn-outline-secondary" />
+                        <cfset lastsort_btn = (namesort eq "last") ? "btn-secondary" : "btn-outline-secondary" />
+                        <div class="btn-group btn-group-sm ms-2" role="group" aria-label="Sort names by">
+                            <span class="btn btn-sm btn-light disabled" aria-hidden="true">Sort by</span>
+                            <a href="/app/contacts/?#nameSortParams#&namesort=first" class="btn btn-sm #firstsort_btn#" title="Sort by full name" <cfif namesort eq "first">aria-current="true"</cfif>>First name</a>
+                            <a href="/app/contacts/?#nameSortParams#&namesort=last" class="btn btn-sm #lastsort_btn#" title="Sort by last name" <cfif namesort eq "last">aria-current="true"</cfif>>Last name</a>
+                        </div>
                     </cfoutput>
                     <!--- Find/merge duplicate contacts (self-contained page at /app/contact-duplicates/) --->
                     <a href="/app/contact-duplicates/" class="btn btn-sm btn-outline-primary waves-effect waves-light ms-2" title="Find and merge duplicate contacts">

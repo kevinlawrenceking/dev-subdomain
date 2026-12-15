@@ -1,4 +1,5 @@
 <!--- Contacts DataTable: display and interactions, including importing, exporting, and managing tags and systems. --->
+<cfinclude template="/include/contact_namesort.cfm" />
 
 <div class="table-responsive" id="<cfoutput>#contacts_table#_container</cfoutput>">
     <table id="<cfoutput>#contacts_table#</cfoutput>" class="table display table-striped dataTable dt-checkboxes-select" style="width:100%;border-collapse: separate !important;font-size:0.85rem;">
@@ -86,6 +87,7 @@ $(document).ready(function() {
                 d.contacts_table = tableId;
                 d.bytag          = '<cfoutput>#JSStringFormat(bytag)#</cfoutput>';
                 d.byimport       = '<cfoutput>#JSStringFormat(byimport)#</cfoutput>';
+                d.namesort       = '<cfoutput>#JSStringFormat(namesort)#</cfoutput>'; // ticket 2823
             }
         },
         buttons: [
