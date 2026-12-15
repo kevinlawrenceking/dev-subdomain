@@ -37,6 +37,16 @@
     <cfset endRecur = dateAdd('d', 1, endRecur) />
 </cfif>
 
+<!--- Ticket 2832: strict check before any write. Blank stays allowed (UPDevents_23733
+      stores NULL for it); a five-digit year used to pass isDate() and fail in MySQL. --->
+<cfset dateCheck = request.svc("DateValidationService").checkIsoDate(input = eventStart, allowBlank = true) />
+<cfif NOT dateCheck.valid>
+    <cfset request.fieldErrors = [ { field: "eventStart", label: "Start Date", message: dateCheck.message, value: trim(eventStart) } ] />
+    <cflog file="audition_date_validation" type="warning" text="Rejected appointment update date for user #val(session.userid)#: #left(trim(eventStart), 50)#" />
+    <cfinclude template="/include/form_field_error.cfm" />
+</cfif>
+<cfset eventStart = dateCheck.value />
+
 <!--- Check if event start time is provided --->
 <cfif len(trim(eventStartTime)) GT 0>
     <!--- Include duration calculation template --->

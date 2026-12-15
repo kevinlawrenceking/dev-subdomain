@@ -20,6 +20,34 @@
 
 <!--- TECH-DEBT: Inlined INSERT from INSaudprojects() to avoid cookie.userid. Main app still uses cookie path. --->
 
+<!--- Ticket 2832: check every audition date strictly before the transaction. isDate()
+      accepted five-digit years, which MySQL rejects. Blank still means today. --->
+<cfset dateErrors = []>
+<cfset dateService = request.svc("DateValidationService")>
+<cfloop from="1" to="#arrayLen(auditions)#" index="audIdx">
+    <cfif isStruct(auditions[audIdx]) AND len(trim(auditions[audIdx].projectName ?: ""))>
+        <cfset dateCheck = dateService.checkIsoDate(input = (auditions[audIdx].audDate ?: ""), allowBlank = true)>
+        <cfif NOT dateCheck.valid>
+            <cfset arrayAppend(dateErrors, {
+                "index": audIdx,
+                "field": "audDate",
+                "project": left(trim(auditions[audIdx].projectName), 100),
+                "message": dateCheck.message
+            })>
+        </cfif>
+    </cfif>
+</cfloop>
+<cfif arrayLen(dateErrors)>
+    <cflog file="audition_date_validation" type="warning" text="Rejected setup wizard audition date for user #val(userid)# (#arrayLen(dateErrors)# entries)" />
+    <cfcontent type="application/json; charset=utf-8" reset="true">
+    <cfoutput>#serializeJSON({
+        "success": false,
+        "message": "Check the date for " & dateErrors[1].project & ": " & dateErrors[1].message,
+        "data": {"fieldErrors": dateErrors}
+    })#</cfoutput>
+    <cfabort>
+</cfif>
+
 <cftry>
 <cftransaction>
 
@@ -32,7 +60,8 @@
         <cfset roleName = trim(aud.roleName ?: "")>
 
         <cfset audDate = trim(aud.audDate ?: "")>
-        <cfif NOT len(audDate) OR NOT isDate(audDate)>
+        <!--- Already checked strictly above; only blank reaches the fallback. --->
+        <cfif NOT len(audDate)>
             <cfset audDate = now()>
         </cfif>
 

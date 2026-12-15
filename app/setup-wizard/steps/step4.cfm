@@ -164,9 +164,21 @@ $('##add-audition-entry').on('click', function() {
     $('##manual-auditions').append(html);
 });
 
+// Blank is allowed (the server uses today). Otherwise yyyy-MM-dd, year 1900-2099, real date.
+window.wizardIsRealIsoDate = function(value) {
+    var s = (value || '').trim();
+    if (!s) return true;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return false;
+    var y = +m[1], mo = +m[2], d = +m[3];
+    if (y < 1900 || y > 2099 || mo < 1 || mo > 12 || d < 1) return false;
+    return d <= new Date(Date.UTC(y, mo, 0)).getUTCDate();
+};
+
 window.wizardCollectStepData = function() {
     var auditions = [];
     var invalid = false;
+    var badDate = false;
     $('##manual-auditions .audition-entry').each(function() {
         var $e = $(this);
         var name = $e.find('[data-field="projectName"]').val().trim();
@@ -184,6 +196,11 @@ window.wizardCollectStepData = function() {
         if (!roleName) { $role.addClass('is-invalid'); invalid = true; }
         if (!roleTypeId) { $roleType.addClass('is-invalid'); invalid = true; }
 
+        // Ticket 2832: the date input accepts five-digit years; check shape, range and calendar.
+        var $date = $e.find('[data-field="audDate"]');
+        $date.removeClass('is-invalid');
+        if (!wizardIsRealIsoDate($date.val())) { $date.addClass('is-invalid'); badDate = true; }
+
         auditions.push({
             projectName: name,
             roleName: roleName,
@@ -196,6 +213,10 @@ window.wizardCollectStepData = function() {
     });
     if (invalid) {
         taoToast('Role and Role type are required for each audition', 'warning');
+        return null; // block Next
+    }
+    if (badDate) {
+        taoToast('Enter each audition date as a real date with a four-digit year (1900-2099)', 'warning');
         return null; // block Next
     }
     return { auditions: JSON.stringify(auditions) };

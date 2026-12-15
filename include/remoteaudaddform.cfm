@@ -55,7 +55,7 @@
         <!--- Start Date Input --->
         <div class="form-group col-md-6">
             <label for="new_eventStart">Start Date<span class="text-danger">*</span></label>
-            <input id="new_eventStart" class="form-control" autocomplete="off" name="new_eventStart" type="date" data-parsley-required data-parsley-error-message="Start Date is required" />
+            <input id="new_eventStart" class="form-control" autocomplete="off" name="new_eventStart" type="date" data-parsley-required data-parsley-required-message="Start Date is required" data-parsley-pattern="^(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" data-parsley-pattern-message="Enter a real date with a four-digit year (1900-2099)." />
         </div>
 
         <!--- Start Time Selection --->

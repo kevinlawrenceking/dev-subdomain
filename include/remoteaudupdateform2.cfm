@@ -3,6 +3,18 @@
 <cfparam name="NEW_AUDBOOKTYPEID" default="0" />
 <cfparam name="essence" default="" />
 
+<!--- Ticket 2832: strict date check before any write. The update form always sends the date
+      and EventService.UPDevents_24557 takes it as type="date", so blank is required here
+      (it used to end in an application exception instead of a message). --->
+<cfparam name="form.new_eventStart" default="" />
+<cfset dateCheck = request.svc("DateValidationService").checkIsoDate(input = form.new_eventStart, allowBlank = false) />
+<cfif NOT dateCheck.valid>
+    <cfset request.fieldErrors = [ { field: "new_eventStart", label: "Start Date / Due Date", message: dateCheck.message, value: trim(form.new_eventStart) } ] />
+    <cflog file="audition_date_validation" type="warning" text="Rejected audition round update date for user #val(session.userid)#: #left(trim(form.new_eventStart), 50)#" />
+    <cfinclude template="/include/form_field_error.cfm" />
+</cfif>
+<cfset new_eventStart = dateCheck.value />
+
 <!--- Include the initial query for finding records --->
 <cfinclude template="/include/qry/FIND_222_1.cfm" />
 

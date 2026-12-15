@@ -105,7 +105,7 @@
                             <div class="form-group col-md-6">
                                 <label for="eventStart">Start Date</label> 
 
-                                <input class="form-control" id="eventStart" autocomplete="off" value="#dateformat(eventdetails.eventstart,'yyyy-MM-dd')#" name="eventStart" type="date" />
+                                <input class="form-control" id="eventStart" autocomplete="off" value="#dateformat(eventdetails.eventstart,'yyyy-MM-dd')#" name="eventStart" type="date" data-parsley-pattern="^(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" data-parsley-pattern-message="Enter a real date with a four-digit year (1900-2099)." />
                                 <div class="invalid-feedback">
                                     Please choose a Start Date.
                                 </div>

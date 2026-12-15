@@ -1648,6 +1648,13 @@ ORDER BY p.projdate DESC
     <cfargument name="new_buyout" type="string" required="false">
     <cfargument name="new_eventStart" type="string" required="true">
 
+    <!--- Ticket 2832: isDate() let "20266-12-08" through to MySQL. A blank date keeps the
+          ticket 2557 fallback below; anything else must be a real yyyy-MM-dd date. The
+          handlers already show a field message; this guard stops any other caller. --->
+    <cfset local.dateCheck = request.svc("DateValidationService").checkIsoDate(input = arguments.new_eventStart, allowBlank = true) />
+    <cfif NOT local.dateCheck.valid>
+        <cfthrow type="validation" message="Invalid audition date: #local.dateCheck.message#" detail="Value received: #left(arguments.new_eventStart, 50)#" />
+    </cfif>
     <cfquery result="result">
         INSERT INTO audprojects (
             projName,
@@ -1670,7 +1677,7 @@ ORDER BY p.projdate DESC
             <!--- Ticket 2557: a Direct Booking has no appointment, so new_eventStart is blank. Binding
                   the blank stored NULL in both columns (overriding the audprojectdate default), which
                   left the booking with no date. With no appointment date, use the creation date. --->
-            <cfif isDate(arguments.new_eventStart)>
+            <cfif NOT local.dateCheck.blank>
                 <cfqueryparam cfsqltype="CF_SQL_DATE" value="#arguments.new_eventStart#">,
                 <cfqueryparam cfsqltype="CF_SQL_DATE" value="#arguments.new_eventStart#">
             <cfelse>

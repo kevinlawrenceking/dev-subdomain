@@ -75,7 +75,15 @@
 <cfif NOT isNumeric(new_audroletypeid)><cfset new_audroletypeid = 1></cfif>
 <cfif NOT isNumeric(new_durid)><cfset new_durid = 4></cfif>
 <cfif new_audplatformid NEQ "CustomPlatform" AND NOT isNumeric(new_audplatformid)><cfset new_audplatformid = 4></cfif>
-<cfif len(trim(new_eventStart)) AND NOT isDate(new_eventStart)><cfset new_eventStart = ""></cfif>
+<!--- Ticket 2832: isDate() accepted "20266-12-08", which MySQL then rejected inside the
+      transaction. Check the format strictly before any write; blank stays allowed here. --->
+<cfset dateCheck = request.svc("DateValidationService").checkIsoDate(input = new_eventStart, allowBlank = true) />
+<cfif NOT dateCheck.valid>
+    <cfset request.fieldErrors = [ { field: "new_eventStart", label: "Date", message: dateCheck.message, value: trim(new_eventStart) } ] />
+    <cflog file="audition_date_validation" type="warning" text="Rejected audition add date for user #val(session.userid)#: #left(trim(new_eventStart), 50)#" />
+    <cfinclude template="/include/form_field_error.cfm" />
+</cfif>
+<cfset new_eventStart = dateCheck.value />
 <cfif isNumeric(new_contactid)><cfset new_contactid = int(new_contactid)><cfelse><cfset new_contactid = 0></cfif>
 <cfset new_projname = left(trim(new_projname), 500)>
 <cfset new_projDescription = left(trim(new_projDescription), 5000)>

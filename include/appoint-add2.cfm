@@ -47,6 +47,22 @@
 </cfif>
 
 <!--- Set default event end date if not provided --->
+<!--- Ticket 2832: strict check before any write. This form also creates an audprojects row,
+      which MySQL rejects for a five-digit year. Blank start already defaults to today above. --->
+<cfset request.fieldErrors = [] />
+<cfset dateCheck = request.svc("DateValidationService").checkIsoDate(input = eventStart, allowBlank = false) />
+<cfif NOT dateCheck.valid>
+    <cfset arrayAppend(request.fieldErrors, { field: "eventStart", label: "Start Date", message: dateCheck.message, value: trim(eventStart) }) />
+</cfif>
+<cfset endCheck = request.svc("DateValidationService").checkIsoDate(input = eventEnd, allowBlank = true) />
+<cfif NOT endCheck.valid>
+    <cfset arrayAppend(request.fieldErrors, { field: "eventEnd", label: "End Date", message: endCheck.message, value: trim(eventEnd) }) />
+</cfif>
+<cfif arrayLen(request.fieldErrors)>
+    <cflog file="audition_date_validation" type="warning" text="Rejected appointment add date for user #val(session.userid)#: #left(trim(eventStart), 50)# / #left(trim(eventEnd), 50)#" />
+    <cfinclude template="/include/form_field_error.cfm" />
+</cfif>
+
 <cfif len(trim(eventEnd)) EQ 0>
     <cfset eventEnd = dateformat(eventStart, 'YYYY-mm-dd') />
 </cfif>
