@@ -9,6 +9,21 @@
 <cfparam name="old_countryid" default="" />
 <cfparam name="old_region_id" default="" />
 <cfparam name="region_id" default="" />
+<cfparam name="itemid" default="0" />
+
+<!--- Tickets 2817 / 2825: the update and the Delete checkbox act on itemid, so confirm the item
+      is live and belongs to one of this user's contacts before changing anything. The redirect
+      uses the item's own contactid, not the posted one. --->
+<cfset ownedContactId = 0 />
+<cfif isNumeric(itemid) AND val(itemid) GT 0 AND structKeyExists(session, "userid")>
+    <cfset ownedContactId = request.svc("ContactItemService").getOwnedItemContactId(itemid=val(itemid), userid=val(session.userid)) />
+</cfif>
+<cfif ownedContactId EQ 0>
+    <cflog file="contact_item_update" type="warning" text="BLOCKED item update: itemid=#left(itemid, 20)# userid=#(structKeyExists(session, 'userid') ? session.userid : 'none')#" />
+    <cflocation url="/app/contacts/" addtoken="false" />
+</cfif>
+<cfset itemid = val(itemid) />
+<cfset contactid = ownedContactId />
 
 <!--- Check if the value type is Custom and custom type is not empty --->
 <cfif #valuetype# is "Custom" and #customtype# is not "">

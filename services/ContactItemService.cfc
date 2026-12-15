@@ -1793,4 +1793,23 @@ WHERE itemid = <cfqueryparam cfsqltype="CF_SQL_INTEGER" value="#arguments.itemid
 
 <cfreturn result>
 </cffunction>
+<!--- Tickets 2817 / 2825: returns the item's contactid when the item is live and its contact
+      belongs to the user, else 0. Used to gate the item edit form and its update/delete handler,
+      which previously acted on itemid alone. --->
+<cffunction output="false" name="getOwnedItemContactId" access="public" returntype="numeric">
+    <cfargument name="itemid" type="numeric" required="true">
+    <cfargument name="userid" type="numeric" required="true">
+
+    <cfquery name="local.qOwned">
+        SELECT i.contactid
+        FROM contactitems i
+        INNER JOIN contactdetails d ON d.contactid = i.contactid
+        WHERE i.itemid = <cfqueryparam value="#arguments.itemid#" cfsqltype="cf_sql_integer">
+          AND d.userid = <cfqueryparam value="#arguments.userid#" cfsqltype="cf_sql_integer">
+        LIMIT 1
+    </cfquery>
+<cfif structKeyExists(request,"perfSvcQueryCount")><cfset request.perfSvcQueryCount++></cfif>
+
+    <cfreturn local.qOwned.recordcount ? val(local.qOwned.contactid) : 0>
+</cffunction>
 </cfcomponent>

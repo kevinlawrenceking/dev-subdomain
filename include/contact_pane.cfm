@@ -154,6 +154,18 @@
                                             </a>
     </h5>
        <div class="text-uppercase font-13 text-left mb-1">#valuetype#</div>
+    <cfelse>
+    <!--- Tickets 2817 / 2825: the branded icon in the profiles row has no edit control, so
+          skipping the whole entry left branded social links impossible to edit or delete.
+          Keep the duplicate URL text suppressed but restore the type label and its edit
+          pencil, which opens the same remoteUpdateC modal (with its Delete option). --->
+    <h5 class="mb-2 social-profile-branded" data-itemid="#itemid#">
+        #encodeForHTML(valuetype)#
+        <a href="javascript:;" class="ms-2" data-bs-toggle="modal" data-bs-target="##remoteUpdateC#itemid#" title="Update #ActiveCategories.valueCategory#">
+            <i class="mdi mdi-square-edit-outline"></i>
+        </a>
+    </h5>
+    <div class="text-uppercase font-13 text-left mb-1">#ActiveCategories.valueCategory#</div>
     </cfif>
 </cfif>
 

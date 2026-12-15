@@ -1,6 +1,20 @@
 <!--- This ColdFusion page handles the display and submission of a form for updating item details based on various categories. --->
 
 <cfinclude template="/include/qry/fetchLocationService.cfm" />
+
+<!--- Tickets 2817 / 2825: only render the edit/delete form for a live item on one of this
+      user's contacts. --->
+<cfparam name="itemid" default="0" />
+<cfset ownedContactId = 0 />
+<cfif isNumeric(itemid) AND val(itemid) GT 0 AND structKeyExists(session, "userid")>
+    <cfset ownedContactId = request.svc("ContactItemService").getOwnedItemContactId(itemid=val(itemid), userid=val(session.userid)) />
+</cfif>
+<cfif ownedContactId EQ 0>
+    <p class="text-danger mb-0">This item is no longer available.</p>
+    <cfexit method="exittemplate" />
+</cfif>
+<cfset itemid = val(itemid) />
+
 <cfinclude template="/include/qry/details_261_1.cfm" />
 
 <cfparam name="new_countryid" default="" />
