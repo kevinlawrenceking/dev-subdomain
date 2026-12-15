@@ -33,6 +33,21 @@
     <cfparam name="new_Website" default="" />
     <cfparam name="idlist" default="0" />
 
+    <!--- Tickets 2828-2831: export only the signed-in user's contacts. userid is taken from the
+          session, never from the request, and idlist must be a list of positive integers
+          (SELcontactdetails_23888 also filters on d.userid). --->
+    <cfif NOT structKeyExists(session, "userid") OR val(session.userid) LTE 0>
+        <cfthrow message="User session invalid. Please log in again." type="session">
+    </cfif>
+    <cfset userid = val(session.userid) />
+    <cfset cleanIdList = "" />
+    <cfloop list="#idlist#" index="rawContactId">
+        <cfif reFind("^[0-9]{1,10}$", trim(rawContactId)) AND val(rawContactId) GT 0>
+            <cfset cleanIdList = listAppend(cleanIdList, val(rawContactId)) />
+        </cfif>
+    </cfloop>
+    <cfset idlist = len(cleanIdList) ? cleanIdList : "0" />
+
     <!--- Validate required parameters --->
     <cfif not isDefined('idlist') or idlist eq "0" or len(trim(idlist)) eq 0>
         <cfthrow message="No contacts selected for export. Please select contacts from the list and try again." type="validation">
@@ -201,13 +216,15 @@
             <cfdirectory action="create" directory="#app_direct#" mode="755">
         </cfif>
 
-        <!--- Create Excel file --->
-        <cfspreadsheet 
-            action="write" 
-            filename="#fullFilePath#" 
-            query="export_ac" 
-            overwrite="true"
-            sheetname="Contacts Export">
+        <!--- Create Excel file. Tickets 2828-2831: cfspreadsheet action="write" fails on the
+              server inside Apache POI (NoSuchMethodError ZipArchiveOutputStream.putArchiveEntry,
+              a commons-compress conflict), so the workbook is written by XlsxWriterService
+              with java.util.zip. Same columns, header row and sheet name. --->
+        <cfset request.svc("XlsxWriterService").writeQuery(
+            data = export_ac,
+            path = fullFilePath,
+            sheetName = "Contacts Export"
+        ) />
 
         <!--- Verify file was created --->
         <cfif not fileExists(fullFilePath)>
