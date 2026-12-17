@@ -2134,7 +2134,7 @@ ORDER BY contactfullname
       contact does not exist (contactdetails is the live-contact view). --->
 <cffunction output="false" name="getContactOwnerId" access="public" returntype="numeric">
     <cfargument name="contactid" type="numeric" required="true">
-    <cfquery name="local.qOwner">
+    <cfquery name="local.qOwner" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
         SELECT userid
         FROM contactdetails
         WHERE contactid = <cfqueryparam value="#arguments.contactid#" cfsqltype="cf_sql_integer">

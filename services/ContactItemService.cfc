@@ -1800,7 +1800,7 @@ WHERE itemid = <cfqueryparam cfsqltype="CF_SQL_INTEGER" value="#arguments.itemid
     <cfargument name="itemid" type="numeric" required="true">
     <cfargument name="userid" type="numeric" required="true">
 
-    <cfquery name="local.qOwned">
+    <cfquery name="local.qOwned" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
         SELECT i.contactid
         FROM contactitems i
         INNER JOIN contactdetails d ON d.contactid = i.contactid

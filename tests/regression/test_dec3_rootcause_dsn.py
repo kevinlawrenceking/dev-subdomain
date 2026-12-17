@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from _tao import cf_function, src
+from _tao import cf_function, rev_src, src
 
 SVC = "services/ErrorService.cfc"
 DS_ATTR = ("datasource=\"#(structKeyExists(request, 'dsn') AND len(request.dsn)) "
@@ -113,6 +113,37 @@ class ExplicitDatasource(unittest.TestCase):
         self.assertNotIn("super.onRequestStart", inc)
         self.assertIn("request.dsn = application.dsn", src("app/Application.cfc"))
         self.assertIn("application.dsn                = _dsn;", src("app/Application.cfc"))
+
+
+# Release 2.1.1.0.0: the two ownership checks added by #2825/#2817 and #2827 run on every
+# social-link edit and every contact page view, so they get the same explicit datasource.
+# Proof revision: 9ae8eb03 is the last commit before this change (pinned, not HEAD).
+OWNER_CHECKS = [
+    ("services/ContactService.cfc", "getContactOwnerId", "FROM contactdetails"),
+    ("services/ContactItemService.cfc", "getOwnedItemContactId", "FROM contactitems i"),
+]
+OWNER_CHECKS_PRE_FIX_REV = "9ae8eb03"
+
+
+class OwnershipChecksExplicitDatasource(unittest.TestCase):
+    def tags(self, text, fn):
+        body = cf_function(text, fn)
+        return body, re.findall(r"<cfquery(\s[^>]*)>", body, flags=re.I)
+
+    def test_both_owner_checks_carry_the_request_datasource(self):
+        for path, fn, marker in OWNER_CHECKS:
+            with self.subTest(function=fn):
+                body, tags = self.tags(src(path), fn)
+                self.assertEqual(len(tags), 1)
+                self.assertIn(DS_ATTR, tags[0])
+                self.assertIn(marker, body)
+
+    def test_check_fails_on_the_pre_fix_revision(self):
+        for path, fn, _ in OWNER_CHECKS:
+            with self.subTest(function=fn):
+                _, tags = self.tags(rev_src(OWNER_CHECKS_PRE_FIX_REV, path), fn)
+                self.assertEqual(len(tags), 1)
+                self.assertNotIn("datasource", tags[0])
 
 
 if __name__ == "__main__":
