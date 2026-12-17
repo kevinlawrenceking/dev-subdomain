@@ -1,0 +1,11 @@
+--- prod-patched-05/services/ContactService.cfc (6d738377 + patch 05)
++++ patched/services/ContactService.cfc
+@@ -1673,7 +1673,7 @@
+ <cffunction output="false" name="SELcontactdetails_24683" access="public" returntype="query">
+     <cfargument name="userId" type="numeric" required="true">
+ 
+-<cfquery name="result" >
++<cfquery name="result" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
+             SELECT
+                 d.contactid,
+                 d.recordname AS contactname,

@@ -3,12 +3,15 @@
 Prepared 2026-12-16 by Claude Code for Kevin King. Nothing here has run on production. Every
 production step is operator-executed, after DEV acceptance and an explicit deploy decision.
 
-- Release code revision: `dev` @ `8e435848` (the 2026-12-16 datasource correction on top of the eight-commit batch `9ae8eb03`).
-  `origin/dev` = `abb8b7db` (verified 2026-12-16). Push still needs a SR-1 instrument.
+- Release code revision: `dev` @ `67437e6a` (2026-12-17: the #2833 datasource line on top of `8e435848`, the code
+  Kevin accepted on DEV at `7d79f88a`). `8e435848..67437e6a` changes one application line
+  (`services/ContactService.cfc`, `SELcontactdetails_24683`); everything else in that range is docs and tooling.
+  `origin/dev` = `7d79f88a` (verified 2026-12-17). Push still needs a SR-1 instrument.
 - Pre-release base: `acc48360` (the parent of the first release commit `b20b8b6e`).
-- Scope: 13 verid-46 tickets plus #2817 (see the acceptance checklist next to this file).
-  #2833 is **not** fixed by this release (section 7).
-- Database: **no schema or data change.** `git diff acc48360 8e435848 -- database/` is empty.
+- Scope: 13 verid-46 tickets plus #2817 (accepted on DEV) plus #2833 (added 2026-12-17; needs one targeted DEV
+  retest, see the acceptance checklist). #1657 calendar and the Google OAuth work (#2143, #2015) are **not** in this
+  release: they ship separately (`docs/reports/2026-12-17-tao-001-002-release-readiness.md`).
+- Database: **no schema or data change.** `git diff acc48360 67437e6a -- database/` is empty.
 - Production target: `C:\home\theactorsoffice.com\wwwroot\app-subdomain_1.5`. This is a file copy and
   not a git checkout, so every file must be fingerprinted before it is overwritten.
 
@@ -24,8 +27,8 @@ fix. #2827 is exactly that kind of fix: it adds a security guard to `contact_inf
 **Resolution.** The variant is now built by a version-controlled script from the committed dev file:
 
 ```
-python -I scripts/release/build_contact_info_prod.py --rev 8e435848
-python -I scripts/release/build_contact_info_prod.py --rev 8e435848 --check   # prints OK + hashes
+python -I scripts/release/build_contact_info_prod.py --rev 67437e6a
+python -I scripts/release/build_contact_info_prod.py --rev 67437e6a --check   # prints OK + hashes
 ```
 
 - Output: `include/contact_info_PROD.cfm`. It stays gitignored; the script and the dev file are versioned.
@@ -35,7 +38,7 @@ python -I scripts/release/build_contact_info_prod.py --rev 8e435848 --check   # 
 - Proven: for `9ae8eb03` (contact_info.cfm is unchanged in `8e435848`) it reproduces the previous hand-made variant exactly, apart from the banner
   wording. The output keeps the #2827 guard: `getContactOwnerId`, the "Relationship not found" branch and its
   closing `</cfif>`.
-- Expected output fingerprint for `8e435848`: SHA-256 `2f421708397059cbf52d23fd693a5428b3ff4053fd830b62335bed2d8895ccb1`
+- Expected output fingerprint for `67437e6a` (unchanged since `8e435848`; re-verified 2026-12-17): SHA-256 `2f421708397059cbf52d23fd693a5428b3ff4053fd830b62335bed2d8895ccb1`
   (LF file, so raw = CR-stripped; 77,013 bytes).
 - Tests:
   - `tests/regression/test_release_prod_variant.py` (5 tests) always runs. It builds from the tracked
@@ -72,14 +75,18 @@ So production's ContactService was `6d738377` until at least 2026-11-02 and was 
 2026-11-02 and 2026-12-11** with a WO-8-era copy. That copy already contains the DIR-LNK WO-6/7/8
 ContactService code. This package does not change that, but you should know it happened. Step 0 decides which case applies:
 
-- **Prod = `a0f00d8e` or `5287f3e5`** (most likely). Copy the release `services/ContactService.cfc`.
-  The identify tool will list only release commits between them (`16076d1c`, `8e435848`, and `a0f00d8e` for `5287f3e5`).
+- **Prod = `a0f00d8e` or `5287f3e5`.** Copy the release `services/ContactService.cfc`.
+  The identify tool will list only release commits between them (`16076d1c`, `8e435848`, `67437e6a`, and `a0f00d8e` for `5287f3e5`).
   No further DIR-LNK code is added, because it is already there.
-- **Prod = `6d738377`** (the earlier inference). Do NOT copy: a copy would add five unreleased DIR-LNK
-  commits. Apply `prod-patches/05-ContactService-a0f00d8e-2827.patch` instead. It contains the a0f00d8e
-  datasource line plus `getContactOwnerId`, byte-identical to dev including the datasource.
-  - Pre-image SHA-256: `a35982527e1c379b375afab0f6a81bb749fd4cd38dfc2fc15079b8fddd391af2`.
-  - Post-image SHA-256: `1339268b4c5fec721378c371a7f317e31d77aa049bb13227bd82673099d4ae6d`.
+- **Prod = `6d738377`.** Do NOT copy: a copy would add five unreleased DIR-LNK
+  commits. Apply `prod-patches/05-ContactService-a0f00d8e-2827.patch`, then
+  `prod-patches/06-ContactService-2833.patch`. 05 adds the a0f00d8e datasource line plus `getContactOwnerId`;
+  06 adds the #2833 datasource line (line 1676, `SELcontactdetails_24683`). Both are byte-identical to dev.
+  - Pre-image SHA-256 (before 05): `a35982527e1c379b375afab0f6a81bb749fd4cd38dfc2fc15079b8fddd391af2`.
+  - After 05: `1339268b4c5fec721378c371a7f317e31d77aa049bb13227bd82673099d4ae6d` (= the pre-image of 06).
+  - After 06 (final): `cfa146b0f6dedb39feb68647e4827595b00342b9f6c4fc246f66747296af5f48`.
+  - Verified 2026-12-17 with `git apply` of 05 then 06 on the `6d738377` blob. Tests:
+    `test_release_prod_variant.ProdContactServicePatch` and `ProdContactServicePatch2833`.
   - It supersedes `docs/reports/2026-12-03-err-5ccaea7a/03-ContactService.patch`.
 - **Anything else** (UNKNOWN). Stop and diff the server file.
 
@@ -108,7 +115,7 @@ $out | Set-Content "$env:TEMP\tao-2.1.1-prod-hashes.txt" -Encoding utf8
 Bring the output file back to this workstation and run:
 
 ```
-python -I scripts/release/identify_prod_revisions.py tao-2.1.1-prod-hashes.txt --release 8e435848
+python -I scripts/release/identify_prod_revisions.py tao-2.1.1-prod-hashes.txt --release 67437e6a
 ```
 
 Each file gets a verdict:
@@ -126,7 +133,8 @@ The tool exits 1 while any file is OLDER or UNKNOWN. Deploy only when every row 
 ## 4. Release manifest
 
 Hashes are the first 16 hex characters of SHA-256 with CR removed (the convention of
-`docs/runbooks/2026-10-08-prod-file-fingerprints.md`). "Base" is `acc48360`; "Release" is `8e435848`.
+`docs/runbooks/2026-10-08-prod-file-fingerprints.md`). "Base" is `acc48360`; "Release" is `67437e6a`
+(re-computed 2026-12-17; only the ContactService row changed from `8e435848`).
 
 | File | Ticket(s) | Base | Release |
 |---|---|---|---|
@@ -165,7 +173,7 @@ Hashes are the first 16 hex characters of SHA-256 with CR removed (the conventio
 | `services/AuditionRoleTypeService.cfc` | 2821 (a0f00d8e containment) | d648b0ce2ca14acd | 3bf7676b121bce8c |
 | `services/ComponentService.cfc` | 2811 | 5a9882491f25798f | 2dfe119886fe013d |
 | `services/ContactItemService.cfc` | 2825, 2817 | b6626e42e591d06f | b1d767c6d8f51d77 |
-| `services/ContactService.cfc` (copy only if prod is `5287f3e5`/`a0f00d8e`; patch 05 if `6d738377`) | 2821 (a0f00d8e), 2827 | f7840993e711f687 | 6a7389f48ffa9835 (copy) / 1339268b4c5fec72 (patch 05) |
+| `services/ContactService.cfc` (copy only if prod is `5287f3e5`/`a0f00d8e`; patches 05 + 06 if `6d738377`) | 2821 (a0f00d8e), 2827, 2833 | f7840993e711f687 | 578ff95b27f54c3d (copy) / cfa146b0f6dedb39 (patches 05 + 06) |
 | `services/DateValidationService.cfc` (new) | 2832 | - | fcfe7f38b04fbb84 |
 | `services/ErrorService.cfc` | 2821 | fc8c888f5b60cce0 | f5c70b160e4cf2ec |
 | `services/PageAppLinks.cfc` | 2811 | 4f469ed680d524ab | 0dd0589bf310903c |
@@ -184,13 +192,13 @@ production revision (a99cd5cd). Use it if Step 0 reports OLDER for that file.
 2. **New files first** (nothing references them yet): DateValidationService, XlsxWriterService,
    form_field_error, contact_namesort, qry/contact_lastname_sort. Add book_feature.cfm here if Step 0 says MISSING.
 3. **Services**: AuditionRoleTypeService, TicketService, ComponentService, PageAppLinks,
-   AuditionProjectService, AuditionImportService, ContactItemService, ContactService (copy or patch 05, per Step 0), ErrorService.
+   AuditionProjectService, AuditionImportService, ContactItemService, ContactService (copy, or patch 05 then 06, per Step 0), ErrorService.
 4. **Pages and includes**: everything else, with `include\contact_info.cfm` taken from the generated variant.
 5. **ErrorService only takes effect after a TAO_PROD application restart** (singleton; see
    `docs/reports/2026-12-03-err-5ccaea7a/README.md`, "Reinitialization"). Plan the restart for low traffic, or
    accept that #2821 capture starts at the next natural restart.
 6. Re-run the Step 0 fingerprint. Every file must now report RELEASE, except contact_info.cfm (variant hash) and ContactService
-   if patch 05 was used (its post-image hash).
+   if patches 05 + 06 were used (final hash `cfa146b0…`).
 
 Production smoke test (5 minutes):
 - Open a contact. It renders, and no Book band shows.
@@ -198,6 +206,7 @@ Production smoke test (5 minutes):
 - Export contacts to Excel and open the file.
 - Add an audition with a 5-digit year. Expect the field error, not an exception.
 - Use the relationship list Sort by Last name.
+- Open the dashboard. The My Team panel loads (#2833).
 - Edit and delete a branded social link.
 
 Then check `error_tickets` for new rows from the deploy window.
@@ -220,12 +229,12 @@ Data written while the release was live stays valid under the old code:
 
 - **Datasource on the new ownership checks: DONE in `8e435848`.** `getContactOwnerId` (#2827) and
   `getOwnedItemContactId` (#2825) now use the a0f00d8e expression. Tests are in `test_dec3_rootcause_dsn.OwnershipChecksExplicitDatasource`.
-- **#2833 is NOT fixed by this release.** ERR-F7EE56EB (prod `error_tickets.id` 626, 2026-12-11) failed in
+- **#2833: fixed in `67437e6a` (2026-12-17).** History: ERR-F7EE56EB (prod `error_tickets.id` 626, 2026-12-11) failed in
   `SELcontactdetails_24683`, the dashboard "My Team" query reached through `include/qry/myteam_499_1.cfm:3`.
   It is the same error class as the a0f00d8e containment but a different query: `a0f00d8e` covered
   `SELcontactdetails_24515`, `SELaudroletypes` and `SELtickets_24473`. The earlier mapping of #2833 to a0f00d8e was an inference and is withdrawn.
-  - Proposed fix (not authorized here): the same one-line `datasource=` on `SELcontactdetails_24683`. In `8e435848`
-    that query is still a bare `<cfquery name="result" >` in `services/ContactService.cfc`.
+  - Fix: the same one-line `datasource=` on `SELcontactdetails_24683` (copy route, or patch 06 on the patch route).
+  - Production smoke: open the dashboard; the My Team panel loads.
 - Shared CF instance: dev and production run each other's files (`project_shared_cf_cross_site_execution`).
   A production verification can be satisfied by dev code. Confirm with fingerprints, not behavior.
 - Prod mail outage (Aug 17) is unrelated, and none of the 14 tickets in scope depends on mail.

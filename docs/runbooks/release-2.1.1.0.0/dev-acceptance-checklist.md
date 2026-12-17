@@ -1,6 +1,10 @@
-# Release 2.1.1.0.0 - DEV acceptance checklist (13 release tickets + #2817; #2833 regression watch only)
+# Release 2.1.1.0.0 - DEV acceptance checklist (13 release tickets + #2817 + #2833)
 
 Target: `https://dev.theactorsoffice.com`, schema `new_development`, code `dev` @ `8e435848`.
+
+**Status 2026-12-17.** Kevin reported this checklist PASSED on DEV at `7d79f88a` (= `8e435848` code). Do not repeat it.
+The only change since then is `67437e6a` (#2833, one datasource line in `services/ContactService.cfc`). It needs only
+the targeted retest in the #2833 section below, after `67437e6a` is pushed and pulled on Hostek DEV.
 
 **Pre-check (do first).** Dev and prod share one CF instance, and the dev host has served stale code
 before (2026-10-08). Before testing, confirm that the dev web root actually has the release files.
@@ -122,10 +126,14 @@ Use two test users, **A** and **B**. Each row: steps, expected result, SQL check
 3. Check: no passwords, CSRF tokens or session tokens appear in `root_cause_*` or `cause_chain`.
 4. Note: the new ErrorService needs an application restart before it is used.
 
-**#2833 - NOT fixed by this release (regression watch only)**
+**#2833 - dashboard My Team panel (fixed in `67437e6a`; the only retest owed after the 2026-12-17 acceptance)**
 - ERR-F7EE56EB failed in `ContactService.SELcontactdetails_24683` (dashboard "My Team", `include/qry/myteam_499_1.cfm:3`).
-  That query has no explicit datasource yet. `a0f00d8e` contained three other queries.
-- Acceptance for this release: the dashboard My Team panel still loads. Do not sign #2833 off.
+  `67437e6a` gives that query the same explicit datasource as `a0f00d8e` and `8e435848`.
+1. Pre-check: Hostek DEV is at `67437e6a` or later (`git rev-parse HEAD` on the server).
+2. As A (a user with team members), open the dashboard. Expected: the My Team panel lists the team; no error page.
+3. As a user with no team members: the panel renders empty, no error.
+4. Open one contact page (ContactService is shared): it renders, no Book band.
+5. SQL (dev): `SELECT id, ticket_id, script_name, left(error_message, 120) FROM error_tickets WHERE created_at > <test start> ORDER BY id DESC;` gives no new rows.
 
 **8e435848 - datasource on the ownership checks (#2827, #2825)**
 - Covered by the #2827 and #2825/#2817 steps above. Contact pages and social-link edits behave exactly as before.
@@ -148,4 +156,4 @@ Use two test users, **A** and **B**. Each row: steps, expected result, SQL check
 | 2830 | | | | |
 | 2831 | | | | |
 | 2832 | | | | |
-| 2833 | (not in scope) | | n/a | Not fixed; see the work-order report |
+| 2833 | | | | Targeted retest only (section above) |

@@ -89,5 +89,31 @@ class ProdContactServicePatch(unittest.TestCase):
         self.assertEqual(self.patch.count("@@ "), 2)
 
 
+PATCH06 = "docs/runbooks/release-2.1.1.0.0/prod-patches/06-ContactService-2833.patch"
+
+
+class ProdContactServicePatch2833(unittest.TestCase):
+    """Patch 06 stacks on patch 05 (production on 6d738377 only). It must change exactly the
+    SELcontactdetails_24683 query line (#2833, dashboard My Team panel) and match dev byte for byte."""
+
+    def setUp(self):
+        self.patch = src(PATCH06).replace("\r\n", "\n")
+        self.added = [l[1:] for l in self.patch.split("\n") if l.startswith("+") and not l.startswith("+++")]
+        self.removed = [l[1:] for l in self.patch.split("\n") if l.startswith("-") and not l.startswith("---")]
+
+    def test_one_line_in_the_my_team_query(self):
+        self.assertEqual(self.patch.count("@@ "), 1)
+        self.assertEqual(self.removed, ['<cfquery name="result" >'])
+        self.assertEqual(len(self.added), 1)
+        self.assertIn('name="SELcontactdetails_24683"', self.patch)
+
+    def test_added_line_matches_dev(self):
+        dev = src("services/ContactService.cfc").replace("\r\n", "\n")
+        fn = dev.index('name="SELcontactdetails_24683"')
+        dev_line = "<cfquery" + dev[fn:].split("<cfquery", 1)[1].split("\n", 1)[0]
+        self.assertEqual(self.added[0], dev_line)
+        self.assertIn("datasource=", dev_line)
+
+
 if __name__ == "__main__":
     unittest.main()
