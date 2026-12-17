@@ -33,3 +33,7 @@ nul
 *.map
 setup.zip
 include/*_PROD.cfm
+
+# Python generated files
+__pycache__/
+*.pyc
