@@ -146,5 +146,27 @@ class OwnershipChecksExplicitDatasource(unittest.TestCase):
                 self.assertNotIn("datasource", tags[0])
 
 
+class MyTeamPanelExplicitDatasource(unittest.TestCase):
+    """#2833: prod ERR-F7EE56EB (error_tickets 626, 2026-12-11) failed in SELcontactdetails_24683, the dashboard
+    My Team panel (include/qry/myteam_499_1.cfm), with the no-datasource <cfquery> pattern."""
+    PATH = "services/ContactService.cfc"
+    FN = "SELcontactdetails_24683"
+    PRE_FIX_REV = "7d79f88a"
+
+    def tag(self, text):
+        tags = re.findall(r"<cfquery(\s[^>]*)>", cf_function(text, self.FN), flags=re.I)
+        self.assertEqual(len(tags), 1)
+        return tags[0]
+
+    def test_carries_the_request_datasource(self):
+        self.assertIn(DS_ATTR, self.tag(src(self.PATH)))
+
+    def test_check_fails_on_the_pre_fix_revision(self):
+        self.assertNotIn("datasource", self.tag(rev_src(self.PRE_FIX_REV, self.PATH)))
+
+    def test_caller_is_the_dashboard_my_team_panel(self):
+        self.assertIn("contactService.SELcontactdetails_24683(userId=userid)", src("include/qry/myteam_499_1.cfm"))
+
+
 if __name__ == "__main__":
     unittest.main()

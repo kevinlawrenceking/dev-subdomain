@@ -1932,7 +1932,7 @@ ORDER BY contactfullname
 <cffunction output="false" name="SELcontactdetails_24683" access="public" returntype="query">
     <cfargument name="userId" type="numeric" required="true">
 
-<cfquery name="result" >
+<cfquery name="result" datasource="#(structKeyExists(request, 'dsn') AND len(request.dsn)) ? request.dsn : application.dsn#">
             SELECT
                 d.contactid,
                 d.recordname AS contactname,
