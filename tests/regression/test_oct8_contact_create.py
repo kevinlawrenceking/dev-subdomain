@@ -7,7 +7,7 @@ import os
 import re
 import unittest
 
-from _tao import REPO, head_src, src, strip_cf_comments
+from _tao import REPO, pre_fix_src, src, strip_cf_comments
 
 NAME_ADD = "include/remoteAddNameAdd.cfm"
 ITEM_ADD = "include/remoteAddContactAdd.cfm"
@@ -49,11 +49,11 @@ class ContactCreateStatic(unittest.TestCase):
         self.assertIn("<cfset ensureUserMediaPaths() />", src("include/Application.cfc"))
 
     def test_detects_defect_at_head(self):
-        self.assertFalse(session_guard_before(head_src(NAME_ADD), "qry/add_211_1.cfm"))
-        self.assertFalse(session_guard_before(head_src(ITEM_ADD), '<cfparam name="deleteitem"'))
-        self.assertFalse(submission_token_guard(head_src(NAME_ADD)))
-        self.assertFalse(form_renders_token(head_src("include/remoteAddName.cfm")))
-        self.assertNotIn("ensureUserMediaPaths", head_src("include/Application.cfc"))
+        self.assertFalse(session_guard_before(pre_fix_src(NAME_ADD), "qry/add_211_1.cfm"))
+        self.assertFalse(session_guard_before(pre_fix_src(ITEM_ADD), '<cfparam name="deleteitem"'))
+        self.assertFalse(submission_token_guard(pre_fix_src(NAME_ADD)))
+        self.assertFalse(form_renders_token(pre_fix_src("include/remoteAddName.cfm")))
+        self.assertNotIn("ensureUserMediaPaths", pre_fix_src("include/Application.cfc"))
 
     def test_media_paths_cover_every_session_key_folder_setup_reads(self):
         helper = re.search(r'name="ensureUserMediaPaths".*?</cffunction>', src("app/Application.cfc"), re.S).group(0)

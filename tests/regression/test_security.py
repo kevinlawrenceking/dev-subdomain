@@ -22,8 +22,9 @@ CONTACT_B = 990000101
 
 
 def head_src(relpath):
-    return subprocess.check_output(["git", "show", "HEAD:" + relpath], cwd=REPO).decode(
-        "utf-8", "replace")
+    # Name kept for the existing callers; reads the pre-fix commit, not HEAD (see _tao.PRE_FIX_REV).
+    from _tao import pre_fix_src
+    return pre_fix_src(relpath)
 
 
 # ---------------------------------------------------------------- static checks
@@ -186,8 +187,8 @@ class DashboardPanelOwner(unittest.TestCase):
         self.assertTrue(self.pinned(src("include/dashboardupdate2.cfm")))
 
     def test_detects_defect_at_head(self):
-        from _tao import head_src
-        self.assertFalse(self.pinned(head_src("include/dashboardupdate2.cfm")))
+        from _tao import pre_fix_src
+        self.assertFalse(self.pinned(pre_fix_src("include/dashboardupdate2.cfm")))
 
 
 if __name__ == "__main__":

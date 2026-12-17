@@ -25,12 +25,29 @@ def src(relpath):
         return fh.read()
 
 
-def head_src(relpath):
-    """Return the file's content at git HEAD (used to prove a test fails pre-fix)."""
+# The Oct 8 security/repair fixes (and their "detects the defect" tests) landed in d35d1562.
+# Those tests were written proof-first, against HEAD while the fix was still uncommitted; once
+# the fix was committed HEAD contained it and every such test failed. They now read the commit
+# just before the fix, so they keep proving that each check fails on the defective code.
+PRE_FIX_REV = "c7bdde78a5d4fd16d0d8a4475aa241801377a431"
+
+
+def rev_src(rev, relpath):
+    """Return the file's content at a git revision."""
     import subprocess
-    out = subprocess.run(["git", "-C", REPO, "show", "HEAD:" + relpath.replace("\\", "/")],
+    out = subprocess.run(["git", "-C", REPO, "show", rev + ":" + relpath.replace("\\", "/")],
                          capture_output=True, check=True)
     return out.stdout.decode("utf-8", errors="replace")
+
+
+def pre_fix_src(relpath):
+    """Return the file as it was before its fix (PRE_FIX_REV); proves a check fails pre-fix."""
+    return rev_src(os.environ.get("TAO_PRE_FIX_REV", PRE_FIX_REV), relpath)
+
+
+def head_src(relpath):
+    """Return the file's content at git HEAD. Not for pre-fix proofs: use pre_fix_src."""
+    return rev_src("HEAD", relpath)
 
 
 def strip_cf_comments(text):

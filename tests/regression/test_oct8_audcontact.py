@@ -7,7 +7,7 @@ new_development inside a transaction that is always rolled back.
 import re
 import unittest
 
-from _tao import (cf_function, cfqueries, cfsql_to_driver, dev_fixture, head_src,
+from _tao import (cf_function, cfqueries, cfsql_to_driver, dev_fixture, pre_fix_src,
                   skip_without_db, src, strip_cf_comments)
 
 SVC = "services/ContactItemService.cfc"
@@ -38,9 +38,9 @@ class AudContactStatic(unittest.TestCase):
         self.assertTrue(delete_is_owner_scoped(src(SVC)))
 
     def test_detects_defect_at_head(self):
-        self.assertFalse(endpoint_is_session_scoped(head_src(EP)))
-        self.assertFalse(pane_sends_csrf(head_src(PANE)))
-        self.assertFalse(delete_is_owner_scoped(head_src(SVC)))
+        self.assertFalse(endpoint_is_session_scoped(pre_fix_src(EP)))
+        self.assertFalse(pane_sends_csrf(pre_fix_src(PANE)))
+        self.assertFalse(delete_is_owner_scoped(pre_fix_src(SVC)))
 
     def test_no_unbound_sql(self):
         for _, q in cfqueries(cf_function(src(SVC), "deleteAudContact")):

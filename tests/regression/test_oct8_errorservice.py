@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from _tao import cf_function, head_src, prod_ro, skip_without_db, src
+from _tao import cf_function, pre_fix_src, prod_ro, skip_without_db, src
 
 SVC = "services/ErrorService.cfc"
 CAUSED_BY = "Caused by: "
@@ -29,7 +29,7 @@ class ErrorServiceStatic(unittest.TestCase):
     def test_stack_fallback_present_and_new(self):
         needle = 'reMatch("Caused by: [^\\r\\n]+", diag.stackTrace)'
         self.assertIn(needle, src(SVC))
-        self.assertNotIn(needle, head_src(SVC))
+        self.assertNotIn(needle, pre_fix_src(SVC))
 
     def test_cfml_offset_matches_prefix_length(self):
         # CFML mid() is 1-based: start 12 skips the 11 characters of "Caused by: ".

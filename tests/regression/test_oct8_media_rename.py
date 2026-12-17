@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from _tao import cfqueries, cfsql_to_driver, dev_fixture, head_src, skip_without_db, src, strip_cf_comments
+from _tao import cfqueries, cfsql_to_driver, dev_fixture, pre_fix_src, skip_without_db, src, strip_cf_comments
 
 EP = "include/update_media_name.cfm"
 CARD = "include/card_photo.cfm"
@@ -26,8 +26,8 @@ class MediaRenameStatic(unittest.TestCase):
         self.assertTrue(card_sends_csrf_and_reverts(src(CARD)))
 
     def test_detects_defect_at_head(self):
-        self.assertFalse(endpoint_owner_scoped(head_src(EP)))
-        self.assertFalse(card_sends_csrf_and_reverts(head_src(CARD)))
+        self.assertFalse(endpoint_owner_scoped(pre_fix_src(EP)))
+        self.assertFalse(card_sends_csrf_and_reverts(pre_fix_src(CARD)))
 
 
 @skip_without_db

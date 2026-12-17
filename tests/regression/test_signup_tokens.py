@@ -6,7 +6,7 @@ tree (must pass) and git HEAD (must fail, proving the test detects the defect).
 import re
 import unittest
 
-from _tao import head_src, skip_without_db, prod_ro, src, strip_cf_comments
+from _tao import pre_fix_src, skip_without_db, prod_ro, src, strip_cf_comments
 
 
 def welcome_refuses_before_writes(text):
@@ -57,7 +57,7 @@ class SignupTokenTests(unittest.TestCase):
     def test_detects_defect_at_head(self):
         for path, check in CASES:
             with self.subTest(path=path, check=check.__name__):
-                self.assertFalse(check(head_src(path)), "check passes on HEAD, so it proves nothing")
+                self.assertFalse(check(pre_fix_src(path)), "check passes on the pre-fix code, so it proves nothing")
 
     def test_recover_lookup_still_requires_fresh_timestamp(self):
         # The 60-minute TTL is the second barrier; the length guard must not replace it.
